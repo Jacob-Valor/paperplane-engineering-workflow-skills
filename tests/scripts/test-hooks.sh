@@ -148,7 +148,7 @@ branchy="$work/branchy"; git init -q "$branchy"; git -C "$branchy" switch -qc de
 mkdir -p "$work/pnpm-repo" "$work/npm-repo"; : > "$work/pnpm-repo/pnpm-lock.yaml"
 hook_json() { # hook_json <command> <cwd>
   local c=$1
-  c=${c//\\/\\\\}; c=${c//\"/\\\"}; c=${c//$'\n'/\\n}
+  c=${c//\\/\\\\}; c=${c//\"/\\\"}; c=${c//$'\n'/\\n}; c=${c//$'\t'/\\t}
   printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$c" "$2"
 }
 guard() { hook_json "$1" "$2" | bash "$H/claude-guard.sh"; }
@@ -327,6 +327,12 @@ hard_blocked=(
   $'echo $((1<<2))\ngit push origin main'
   $'(( x = 1<<2 ))\ngit push origin main'
   $'cat <<EOF\ngit push origin main'
+  $'bash <<EOF\necho a\nEOFX\ngit push origin main\nEOF'
+  $'bash <<EOF\n\ngit push origin main\nEOF'
+  $'cat <<EOF\nEOF\ngit push origin main'
+  $'cat <<EOF; git push origin main\nx\nEOF'
+  $'cat <<EOF\nx\nEOF\ngit push origin main'
+  $'bash <<-EOF\n\tgit push origin main\n\tEOF'
   'git add ./.'
   'git add :/'
   'git add .//'
@@ -369,6 +375,9 @@ hard_allowed=(
   'sh <<< "echo hi"'
   $'echo $((1<<2))\necho ok'
   $'cat <<EOF\ngit push -f\nEOF'
+  $'cat <<\'E*\'\nEx\ngit push -f\nE*'
+  $'cat <<EOF\n\ngit push -f\n\nEOF\necho done'
+  $'cat <<-EOF\n\tgit push -f\n\tEOF'
   'git add ./src'
   'git add .gitignore'
   'git add ./.github/workflows/ci.yml'
@@ -1341,6 +1350,8 @@ dq=$(printf 'echo "'; head -c 60000 /dev/zero | tr '\0' 'b'; printf '"')
 timed "perf: 60 KB double-quoted string" 5 0 "$dq" "$work"
 hd=$(printf 'cat <<EOF\n'; for i in $(seq 1500); do printf 'line %s of a long heredoc body\n' "$i"; done; printf 'EOF\n')
 timed "perf: 45 KB heredoc body" 5 0 "$hd" "$work"
+hd4k=$(printf 'cat > f.ts <<EOF\n'; for i in $(seq 4000); do printf 'const x = 1; // filler line\n'; done; printf 'EOF\ngit push origin main\n')
+timed "perf: 4000-line heredoc, then a push (was 1.4 s: the body scan copied the rest per line)" 1 2 "$hd4k" "$work"
 timed "perf: npm lookup is cached per directory (500 npm run)" 5 0 "$(printf 'npm run build; %.0s' $(seq 500))" "$work/pnpm-repo"
 pmx=$(printf ' -x ./f%.0s' $(seq 4000))
 timed "perf: pnpm exec -r tool + 4000 option pairs, then a push (was 146 s)" 5 2 "pnpm exec -r tool$pmx; git push origin main" "$work"

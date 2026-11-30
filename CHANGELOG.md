@@ -2,6 +2,14 @@
 
 Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Test numbers for each change are in [`tests/RESULTS.md`](tests/RESULTS.md).
 
+## v2026.11.30.2
+
+Same guide (2026-11-30). The guard is faster on large heredocs.
+
+### Fixed
+- **Guard** (`claude-guard.sh`): finding the end of a heredoc copied the rest of the command once per body line, so the time grew with the square of the size: a 4000-line `cat > f.ts <<EOF` took 1.4 s on every call, and close to the 128 KB limit about 2 s. It now finds the delimiter line with one search: 82 ms for the same command. `<<-` (tab-stripped) heredocs keep the line-by-line loop. Decisions are unchanged: on 1000 random heredoc commands the old and new guard gave the same exit code and message (458 blocked, 542 allowed). Repos with a committed guard copy get it from `install-claude-hook.sh --commit`.
+- Tests: a timing test (4000-line heredoc then a push, under 1 s; the old guard takes about 1.5 s), seven heredoc edge cases (a line that only starts with the delimiter, an empty first line, an empty body, a command after `<<EOF` on the same line, a quoted `E*` delimiter, `<<-` with tabs), and `hook_json` escapes tabs so a `<<-` case is valid JSON.
+
 ## v2026.11.30.1
 
 Adds the guide's code structure (`architecture.md`, standard v2.3 and v2.4, 2026-11-30). Builds on v2026.11.14.3 (pnpm only).
