@@ -21,6 +21,11 @@ git switch -qc develop
 echo a > a; : > pnpm-lock.yaml; git add .; git commit -qm init; git push -q origin develop
 
 if command -v gitleaks >/dev/null 2>&1; then clean=0; else clean=3; fi
+# PATH with every command but gitleaks: PATH=/usr/bin:/bin no longer hides it where gitleaks is in /usr/bin
+nogl="$work/nogl-bin"; mkdir -p "$nogl"
+old_ifs=$IFS; IFS=:; for d in $PATH; do for f in "$d"/*; do n=${f##*/}
+  [ "$n" = gitleaks ] || [ -e "$nogl/$n" ] || { [ -f "$f" ] && [ -x "$f" ] && ln -s "$f" "$nogl/$n"; }
+done; done; IFS=$old_ifs
 
 # pre-push.sh
 expect "pre-push blocks on develop" 1 bash "$S/pre-push.sh"
@@ -90,7 +95,7 @@ if command -v gitleaks >/dev/null 2>&1; then
   expect "pre-push blocks a secret" 1 bash "$S/pre-push.sh"
   git reset -q --hard HEAD~1
 fi
-expect "pre-push exits 3 without gitleaks" 3 env PATH=/usr/bin:/bin bash "$S/pre-push.sh"
+expect "pre-push exits 3 without gitleaks" 3 env PATH="$nogl" bash "$S/pre-push.sh"
 
 # check-pr-body.sh
 cat > good.md <<'EOF'

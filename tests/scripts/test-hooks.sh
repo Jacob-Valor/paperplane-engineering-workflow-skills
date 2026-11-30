@@ -83,11 +83,14 @@ git reset -q --hard HEAD~1
 git switch -qc fix/other; echo e > e; git add e; git commit -qm "fix(o): e"; git switch -q feature/x
 expect "git hook: other branch push allowed" 0 git push -q origin fix/other
 git switch -qc fix/nogl; echo g > g; git add g; git commit -qm "fix(o): g"; git switch -q feature/x
-if ! PATH=/usr/bin:/bin command -v gitleaks >/dev/null 2>&1; then
-  expect "git hook: blocked when gitleaks is missing" 1 env -u PAPERPLANE_ALLOW_NO_GITLEAKS PATH=/usr/bin:/bin git push -q origin fix/nogl
-  check "git hook: missing-gitleaks message names the override" grep -q PAPERPLANE_ALLOW_NO_GITLEAKS /tmp/pp-test-out.$$
-  expect "git hook: PAPERPLANE_ALLOW_NO_GITLEAKS=1 lets it through" 0 env PATH=/usr/bin:/bin git push -q origin fix/nogl
-fi
+# PATH with every command but gitleaks: PATH=/usr/bin:/bin no longer hides it where gitleaks is in /usr/bin
+nogl="$work/nogl-bin"; mkdir -p "$nogl"
+old_ifs=$IFS; IFS=:; for d in $PATH; do for f in "$d"/*; do n=${f##*/}
+  [ "$n" = gitleaks ] || [ -e "$nogl/$n" ] || { [ -f "$f" ] && [ -x "$f" ] && ln -s "$f" "$nogl/$n"; }
+done; done; IFS=$old_ifs
+expect "git hook: blocked when gitleaks is missing" 1 env -u PAPERPLANE_ALLOW_NO_GITLEAKS PATH="$nogl" git push -q origin fix/nogl
+check "git hook: missing-gitleaks message names the override" grep -q PAPERPLANE_ALLOW_NO_GITLEAKS /tmp/pp-test-out.$$
+expect "git hook: PAPERPLANE_ALLOW_NO_GITLEAKS=1 lets it through" 0 env PATH="$nogl" git push -q origin fix/nogl
 if command -v gitleaks >/dev/null 2>&1; then
   git switch -qc fix/leak
   printf 'token = ghp_%s\n' "$(head -c 800 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 36)" > k.ts
