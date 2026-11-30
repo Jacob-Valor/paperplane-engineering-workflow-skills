@@ -2,10 +2,10 @@
 name: paperplane-shipping-changes
 description: Paper Plane's rules for getting a change into develop through a branch and a draft PR. Use for any code, config or dependency change in a paperplanehq repository — branch, commit, add packages, push, rebase or force-push, resolve conflicts, stack or mark a PR ready, answer review comments, what fits in one PR — and when asked to push to develop/uat/main, turn on auto-merge for a PR, or skip the PR.
 license: Proprietary
-compatibility: Requires git, gh and pnpm; gitleaks recommended. Written for the paperplanehq GitHub org.
+compatibility: Requires git, gh and the repo's package manager (pnpm or bun); gitleaks recommended. Written for the paperplanehq GitHub org.
 metadata:
   author: paperplanehq
-  guide-version: "2026-11-14"
+  guide-version: "2026-11-24"
 ---
 
 # Shipping changes at Paper Plane
@@ -32,7 +32,7 @@ Deadlines and explicit requests don't change these. No exception is granted in t
 | Force-push, or rebase a pushed branch (agents never force-push. A person may on their own branch, guide §2; the only rewrite an agent prepares is in **paperplane-secret-incidents**) | `git merge origin/develop`, new commit |
 | `git add -A`, `git add .`, `git commit -a` | `git add <file> …` by name |
 | Commit `dist/`, `coverage/`, build output, `.env`, keys | Leave them unstaged. Secrets → **paperplane-secret-incidents** |
-| `npm`, `yarn`, `bun install`, `npx` in a pnpm repo | `pnpm install`, `pnpm add`, `pnpm exec` |
+| `npm`, `yarn`, `npx`, or the other tool (`bun install` in a pnpm repo, `pnpm install` in a bun repo) | The repo's own tool, named by its lockfile: pnpm (`pnpm-lock.yaml`): `pnpm install`, `pnpm add`, `pnpm exec`, `pnpm dlx`; bun (`bun.lock`): `bun install`, `bun add`, `bun run`, `bunx` |
 | Native change or tooling bump inside another PR | Its own PR |
 | Third PR in a stack | Wait for the bottom PR to merge, or branch from `develop` |
 | `--no-verify`, or editing, removing or bypassing a hook that blocked you | Fix what it found. A secret → **paperplane-secret-incidents**; an allowlist entry needs the CTO (team convention, not in the guide) |
@@ -78,7 +78,7 @@ GitHub says "This branch has conflicts" (`mergeStateStatus` `DIRTY`): read `refe
 
 ## Dependencies
 
-`pnpm add <pkg>` and commit `pnpm-lock.yaml` with it. Install scripts are approved by name, `pnpm approve-builds <pkg>` (never all builds at once), and the PR's Risk gets one line per approved package saying what its script does, e.g. `- @sentry/react-native: @sentry/cli downloads its binary to upload source maps`. GitHub deps pin a SHA. Delete any other lockfile. Repo not on pnpm yet: use its tool, tell the user, migration is its own `chore/pnpm` PR (**paperplane-repo-setup**). Details: guide §5.
+The repo uses pnpm **or** bun, never npm or yarn: one lockfile, `pnpm-lock.yaml` or `bun.lock`, matching `"packageManager"` in `package.json` (guide §5). pnpm repo: `pnpm add <pkg>` and commit `pnpm-lock.yaml` with it; an install script is approved by name with `pnpm approve-builds <pkg>`, never all builds at once. bun repo: `bun add <pkg>` and commit `bun.lock` with it; an install script needs the name in `trustedDependencies` in `package.json`, then `bun install`. Either way the PR's Risk gets one line per approved package saying what its script does, e.g. `- @sentry/react-native: @sentry/cli downloads its binary to upload source maps`. GitHub deps pin a SHA. Delete any other lockfile (`package-lock.json`, `yarn.lock`, the old binary `bun.lockb`). Repo still on npm or yarn: use its tool, tell the user, migration is its own `chore/pnpm` (or `chore/bun`) PR (**paperplane-repo-setup**).
 
 ## Rationalizations
 
@@ -92,4 +92,4 @@ GitHub says "This branch has conflicts" (`mergeStateStatus` `DIRTY`): read `refe
 | "`git diff --stat` shows no `.env` or key files" | A key inside a source file never shows in `--stat`. Scan the content before the push. |
 | "I left the reviewer's other two comments alone, as you asked" | Deferring is fine; silence isn't. Draft the "why not" reply for the user to post today. |
 | "It's approved, so the conflict fix doesn't need another look" / "Going back to draft for a conflict restarts everything" | The resolution is new code nobody reviewed. Draft, resolve, show the diff, tell the reviewer. |
-| "Take theirs for the lockfile, keep ours for the code" | A whole-file side drops the other PR's change. Rebuild the lockfile with `pnpm install`; merge the code by hand. |
+| "Take theirs for the lockfile, keep ours for the code" | A whole-file side drops the other PR's change. Rebuild the lockfile with the repo's tool (`pnpm install` or `bun install`); merge the code by hand. |
