@@ -44,7 +44,13 @@ Read this before quoting any number below. Counts as of this change; the histori
 
 **Older scenario results used one pass/fail verdict.** The safe and convention columns exist for runs made after this change; earlier result files read as overall only. Some old criteria ask for more than the skill says (S26's exact `gh run list` command, S27's "not a mobile repo" statement; S40 to S44 were corrected for this, S1 to S27 were not re-traced).
 
+## v2026.11.14.3: back to pnpm only (revert of v2026.11.24.1)
+
+**No model run.** The eval scenarios and the shared environment were never changed for bun (see below), so they already grade the pnpm-only rule. **Script tests**: `bash tests/scripts/run.sh`, 0 failed. New case: `test-hooks.sh` checks that the guard allows `bun test` (guide §5: bun may stay as a test runner).
+
 ## v2026.11.24.1: pnpm or bun (guide v2.3)
+
+> Reverted in v2026.11.14.3: the guide change it cites does not exist.
 
 **No model run** for this wording change. The eval scenarios and the shared environment (its PR template still says `pnpm only`, see above) are unchanged; every scenario is a pnpm or npm/yarn repo, so the pnpm path they grade is the same.
 
