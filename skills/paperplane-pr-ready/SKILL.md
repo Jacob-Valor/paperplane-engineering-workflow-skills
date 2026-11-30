@@ -25,8 +25,8 @@ git fetch -q origin
 BASE=$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || echo develop)
 git diff --stat "origin/$BASE...HEAD"
 git diff "origin/$BASE...HEAD"
-gh pr view --json number,title,body,isDraft,baseRefName,files
-gh pr view --json body --jq .body > "${TMPDIR:-/tmp}/pr-body.md"
+gh pr view --json number,title,isDraft,baseRefName,files
+gh pr view --json body --jq .body | tee "${TMPDIR:-/tmp}/pr-body.md"   # prints the body once and saves it for the check
 bash <skills>/paperplane-shipping-changes/scripts/check-pr-body.sh "${TMPDIR:-/tmp}/pr-body.md"   # <skills>: the folder holding this skill's folder
 ```
 

@@ -49,6 +49,7 @@ jobs:
           python3 tests/eval/checks.py --self-test
           python3 tests/eval/label.py --self-test
           python3 tests/eval/run.py --self-test
+          python3 tests/eval/reference_probe.py --self-test
 
       - name: README version matches the newest CHANGELOG entry
         run: |
