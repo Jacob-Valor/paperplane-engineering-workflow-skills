@@ -4,7 +4,7 @@ description: Paper Plane's process for leaked, flagged or requested secrets; the
 license: Proprietary
 metadata:
   author: paperplanehq
-  guide-version: "2026-11-14"
+  guide-version: "2026-11-30"
 ---
 
 # Secret incidents at Paper Plane

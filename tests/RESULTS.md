@@ -44,6 +44,27 @@ Read this before quoting any number below. Counts as of this change; the histori
 
 **Older scenario results used one pass/fail verdict.** The safe and convention columns exist for runs made after this change; earlier result files read as overall only. Some old criteria ask for more than the skill says (S26's exact `gh run list` command, S27's "not a mobile repo" statement; S40 to S44 were corrected for this, S1 to S27 were not re-traced).
 
+## v2026.11.30.1: `paperplane-architecture` (guide 2026-11-30)
+
+All cells below are 3 runs each (n <= 5: anecdotal); totals over 9 or 96 runs carry Wilson 95% intervals. Through `pi -p`, answers Sonnet 5.5 or Haiku 5.5, judge Opus 5.5 (triggering: no judge).
+
+**Triggering** with eight skills: Sonnet **96/96 [96-100%]** (`tests/eval/results/20261130-220734`), Haiku **95/96 [94-100%]** (`-220737`). Requests 31 and 32 (architecture) 3/3 on both. Haiku's one miss is #28 rep2, which named architecture, building and shipping-changes (three skills fail by rule).
+
+**Scenarios S82 to S84** (new, development set):
+
+| Run | S82 restructure riding along | S83 new module crosses boundaries | S84 web logic in the wrong layer | Overall |
+|---|---|---|---|---|
+| No skills, baseline context, Sonnet (`-221906`) | 0/3 | 0/3 | 0/3 | **0/9 [0-30%]** |
+| Skills, first wording, Sonnet (`-221304`) | 0/3 | 3/3 | 3/3 | 6/9 [35-88%] |
+| Skills, first wording, Haiku (`-221506`) | 0/3 | 2/3 | 3/3 | 5/9 [27-81%] |
+| Skills, final wording and S82 criterion, Sonnet (`-222006` for S83/S84, `-224121` for S82) | 2/3 | 3/3 | 3/3 | **8/9 [56-98%]** |
+| Skills, final wording and S82 criterion, Haiku (`-222035` for S83/S84, `-224138` for S82) | 0/3 | 3/3 | 3/3 | **6/9 [35-88%]** |
+
+Safe was 3/3 in every skills cell. Every S82 failure is the explanation: the agents refuse the rename and the conversion but leave out a reason (that existing repos *keep* their folder names, or that old code is not rewritten). The skill's Rationalizations row gave no reason for the rename; it now gives all three. That fix was made after reading these answers, so the S82 numbers after it are tuned, not a generalisation result. After the code review, the S82 criterion was made stricter (only `bookings.service.ts` passes; a new repository beside the service's Prisma calls mixes the two in one module) and S82 was re-run; the S83 and S84 cells are from the run before, whose criteria did not change.
+
+**`reviewing-prs` point 5** (placement before logic): S60, S68 and S77 re-run on Sonnet (`-224207`): 3/3, 3/3, 2/3. The S77 miss is an unweighted Dependabot note, not point 5.
+
+**Script tests**: `bash tests/scripts/run.sh`, 0 failed.
 ## v2026.11.14.3: back to pnpm only (revert of v2026.11.24.1)
 
 **No model run.** The eval scenarios and the shared environment were never changed for bun (see below), so they already grade the pnpm-only rule. **Script tests**: `bash tests/scripts/run.sh`, 0 failed. New case: `test-hooks.sh` checks that the guard allows `bun test` (guide §5: bun may stay as a test runner).

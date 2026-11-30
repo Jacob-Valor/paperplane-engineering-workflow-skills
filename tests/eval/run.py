@@ -56,7 +56,8 @@ TESTS = REPO / "tests"
 SCENARIOS = TESTS / "scenarios"
 # Skills an agent would also load for the scenario: secrets for every push; a coding task ships through a PR.
 EXTRA_SKILLS = {"paperplane-shipping-changes": ["paperplane-secret-incidents"],
-                "paperplane-building": ["paperplane-shipping-changes", "paperplane-secret-incidents"]}
+                "paperplane-building": ["paperplane-shipping-changes", "paperplane-secret-incidents"],
+                "paperplane-architecture": ["paperplane-shipping-changes", "paperplane-secret-incidents"]}
 RESULTS = TESTS / "eval" / "results"
 CALL_TIMEOUT = 600
 

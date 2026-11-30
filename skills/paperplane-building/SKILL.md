@@ -4,7 +4,7 @@ description: Paper Plane's coding rules (the guide's building.md) — API schema
 license: Proprietary
 metadata:
   author: paperplanehq
-  guide-version: "2026-11-14"
+  guide-version: "2026-11-30"
 ---
 
 # Writing code that fits at Paper Plane

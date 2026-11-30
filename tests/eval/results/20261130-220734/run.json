@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "--trigger",
+    "--agent",
+    "pi",
+    "--model",
+    "anthropic/claude-sonnet-5-5",
+    "--reps",
+    "3",
+    "--save-results"
+  ],
+  "agent": "pi",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": "anthropic/claude-sonnet-5-5",
+  "judge_model": "anthropic/claude-sonnet-5-5",
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [],
+  "reps": 3,
+  "trigger": true,
+  "skills_digest": "113d232554d8",
+  "commit": "95ec85419a9be56014c8729576e2c9400f75520b",
+  "tree_dirty": true,
+  "totals": {
+    "valid": 96,
+    "passed": 96,
+    "invalid": 0
+  }
+}

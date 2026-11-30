@@ -5,7 +5,7 @@ license: Proprietary
 compatibility: Requires git, gh and pnpm; gitleaks recommended. Written for the paperplanehq GitHub org.
 metadata:
   author: paperplanehq
-  guide-version: "2026-11-14"
+  guide-version: "2026-11-30"
 ---
 
 # Shipping changes at Paper Plane
