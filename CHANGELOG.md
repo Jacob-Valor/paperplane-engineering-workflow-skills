@@ -2,6 +2,11 @@
 
 Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Test numbers for each change are in [`tests/RESULTS.md`](tests/RESULTS.md).
 
+## Unreleased
+
+### Fixed
+- **Tests**: `test-shipping-scripts.sh` failed ("pre-push exits 3 without gitleaks: exit 0") and `test-hooks.sh` silently skipped its three missing-gitleaks git-hook tests on any machine with gitleaks in `/usr/bin`, because both hid gitleaks with `PATH=/usr/bin:/bin`. They now build a folder of links to every command on `PATH` except gitleaks and run with that. CI was unaffected (its runners have no gitleaks in `/usr/bin`).
+
 ## v2026.11.30.1
 
 Adds the guide's code structure (`architecture.md`, standard v2.3 and v2.4, 2026-11-30). Builds on v2026.11.14.3 (pnpm only).
