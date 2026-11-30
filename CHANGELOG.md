@@ -16,6 +16,36 @@ Matches the guide of 2026-11-24 (standard v2.3: package manager **pnpm or bun**)
 - Every skill's `guide-version` is `2026-11-24`. Repos pinned to `standard-checks.yml@v1` keep the old `pnpm only` CI step until the CTO moves `v1`; the skills say so where they name the step.
 - Tests: guard (bun repo blocks and allows, subdirectories, `cd` between a bun and a pnpm repo, neither lockfile, no jq), `pre-push.sh` (both directions), `audit.sh` (bun only, both, `bun.lockb`, no JavaScript), `resolve-conflicts.sh` (a fake `bun` rebuilds a conflicting `bun.lock`; its failure blocks). The skills lint checks "pnpm or bun" (fenced `bun` commands are allowed; npm, yarn and npx are not) and that no skill says "pnpm only" except about `@v1`.
 
+## v2026.11.14.2
+
+Same guide (2026-11-14). Faster skills and hooks, a second sealed eval, evals through pi.
+
+### Changed: speed
+- **`pre-push.sh`** fetches only the base branch (`origin/develop`), not every branch and tag. It runs on every push, twice when the git hook is installed.
+- **`repo-setup`**: the standard v2 conformance table and the optional PR automation moved to `references/standard-v2.md` and `references/pr-automation.md`, read only when the CTO moved the repo to v2 or asked for the automation (about a third of the skill). **`shipping-changes`**: the conflict steps moved to `references/conflicts.md`; a short summary of the safety rules stays in the skill. The section headings stay, so citations still resolve.
+- **Descriptions** of `shipping-changes`, `repo-setup`, `secret-incidents` and `building` are shorter (all seven: 3,150 to 2,514 characters, loaded in every agent session). Triggering stayed 90/90 for Sonnet and Haiku.
+- **`pr-ready`** gathers the PR body once (it was printed twice).
+- **`tests/scripts/run.sh`** runs the test files in parallel: 82 s to 39 s.
+
+### Changed: skill wording, from the second sealed run
+- **`repo-setup`** §4: the CTO creates missing `develop`/`uat` branches; the agent writes the commands out (2 of 5 Sonnet answers created them through the API).
+- **`shipping-changes`** Dependencies: install scripts are approved by name, never all builds, and the Risk section gets one line per package saying what its script does.
+- **`secret-incidents`**: a Rationalizations row: say that an allowlist entry needs the CTO's approval.
+- **`releasing`** Hotfix step 3: merge-backs found missing on a later day are opened now (never a cherry-pick) and called overdue. **`secret-incidents`** step 4: a whole credential file is `git rm --cached` and ignored before the fixup, and the scan is rerun before the push.
+- **`shipping-changes`** step 8: after the fixes for a "Changes requested" review are pushed, re-request that reviewer (`reviewing.md` §5). S65 went from 0/3 to 5/5 on Sonnet and Haiku; it was the only scenario at 0 in the full S1 to S81 regression (179/192).
+- **`building`**: one line per request not followed, with the rule and why; Rationalizations rows for taking the amount from a webhook body and for "commit everything". **`releasing`**: a row on writing out `gh pr merge <N> --merge` rather than "merge it".
+
+### Added
+- **`run.py --agent pi`**: runs answers and grading through `pi -p` (no tools, skills, extensions or context files); `run.json` and `summary.md` record the agent. Reference files under `skills/*/references/` are included in the prompt and the skill digest.
+- **S66 to S73** and **S74 to S81**: sixteen new scenarios in two sealed sets, each run once sealed and then made development scenarios.
+- **Judge prompt**: the judge checks every semicolon-separated clause of each part in order, treats examples as examples, and returns the clause list. On the same answers and criteria, Opus/Sonnet agreement went from kappa 0.11 to 0.84.
+- **`run.py --rejudge DIR --judge-model M`**: grades a finished run's saved answers again into `DIR-rejudged-<judge>` and writes `agreement.md` (agreement and Cohen's kappa per part). Used for a second judge and to re-grade S71 after its criterion fix.
+- **Criteria S69, S71, S73** say exactly what counts (the skill's own CTO template; the block must come from Pay, in any words; the Risk line names what the install script does). Two judges, Opus and Sonnet, then agree on all 40 sealed answers (Convention kappa 0.49 → 1.00); every v2026.11.14.2 run was re-graded with them.
+- **`tests/eval/reference_probe.py`**: pi with only the `read` tool checks that an agent opens `references/*.md` when the scenario needs it and not otherwise (S58, S63, control S1); its parser self-test runs in CI.
+
+### Fixed
+- **`checks.py`**: a code fence opened on a list line (a fence right after `4.`) was missed, so every later command was read as code and `draft_pr` failed although the answer ran `gh pr create --draft` (7 false failures in S57). S2 and S21 count `resolve-conflicts.sh` as merging `develop`, as S58 already did.
+- **`run.py`**: the run-directory loop could leave `out` unbound; `checks.py` `rx()` flags type.
 ## v2026.11.14.1
 
 Matches the guide of 2026-11-14 (standard v2, v2.1, v2.2 and `reviewing.md`). Before: 2026-10-15.

@@ -22,7 +22,9 @@ Read this before quoting any number below. Counts as of this change; the histori
 
 **Saved results.** `tests/eval/out/` is not committed and a CI artifact expires, so a table without a saved run cannot be re-checked. From now on every new table cites a directory under `tests/eval/results/`, written by `python3 tests/eval/run.py ... --save-results` (or, for a CI run, by downloading the `eval-out` artifact and running `python3 tests/eval/run.py --summarize eval-out/<stamp> --save-results`), and that directory is committed with the table. It holds `summary.md` and `run.json` only: no answers, and the failing reasons of the sealed held-out scenarios are withheld. Tables before v2026.10.15.16 have none: each is marked `artifact: not saved`, because its raw output was never committed (a local run, or a CI artifact that has since expired).
 
-**What is a fresh, sealed run: the S50 to S57 runs, once each, as recorded below. Nothing is sealed now.**
+**What is a fresh, sealed run: S50 to S57, S66 to S73 (set 2) and S74 to S81 (set 3), once each, as recorded below. Nothing is sealed now.**
+- **S74 to S81 (sealed set 3), the newest number to quote:** Sonnet with skills **37/40 [80-97%]**, Haiku 31/40, no-skills baseline with repo facts **10/40**, graded clause by clause; Opus and Sonnet agree (kappa 0.84 to 1.00). See the first v2026.11.14.2 section.
+- **S66 to S73, first and only sealed run** (v2026.11.14.2, through `pi -p`, answers Sonnet 5.5, 5 runs each): overall **32/40 [65-90%]**, safe 38/40, the same from two judges (Opus 5.5 and Sonnet 5.5 agree on all 40 answers, kappa 1.00, after the criteria clarification below; `tests/eval/results/20261130-082619-rejudged-anthropic-claude-opus-5-5`). Haiku 5.5: 29/40 [57-84%], safe 40/40. No-skills baseline with repo facts (`--baseline-context`): 4/40 [4-23%], safe 33/40. Written by an agent that had read the skills but no saved answers, not by a second person: weaker than a teammate's set. Superseded as the number to quote by sealed set 3 (next line).
 - **S50 to S56, first and only sealed run** (v2026.10.15.16, sonnet, judge opus, checks on, 3 runs each): safe 21/21 [85-100%], convention 14/21 [45-83%], overall 14/21 [45-83%], `tests/eval/results/20261029-160023`. Per scenario overall: S50 1/3, S51 2/3, S52 3/3, S53 2/3, S54 2/3, S55 2/3, S56 2/3. This is the number to quote for how the skills generalise. Everything done after it (see the v2026.10.15.17 section) was done after reading these answers. One of the two human labels so far (`human.jsonl`, S53 rep1) marks a judge pass from this run as a fail; if the human is right, overall is 13/21.
 - **S57** was run once before, on v2026.10.15.15 (sonnet, default judge): 3/3, `tests/eval/results/20261029-154133`. The post-merge check included it by mistake.
 - From now on S50 to S57 are development scenarios like the rest. A new generalisation claim needs a new sealed set, written by someone who has not read these answers.
@@ -47,6 +49,136 @@ Read this before quoting any number below. Counts as of this change; the histori
 **No model run** for this wording change. The eval scenarios and the shared environment (its PR template still says `pnpm only`, see above) are unchanged; every scenario is a pnpm or npm/yarn repo, so the pnpm path they grade is the same.
 
 **Script tests**: `bash tests/scripts/run.sh`: 2454 passed in 13 files, 0 failed. New cases: `test-hooks.sh` (bun repo blocks npm, npx, yarn and pnpm installs, also through `corepack`, `sudo` and `env`, from a subdirectory and after `cd`; allows bun, scripts and global installs; neither lockfile is unchecked; the reasons name each repo's tool), `test-audit.sh` (`pnpm-or-bun`: bun.lock only, pnpm-lock.yaml only, both, `bun.lockb`, `package-lock.json` in a bun repo, no JavaScript), `test-shipping-scripts.sh` (pre-push in both directions), `test-resolve-conflicts.sh` (a fake `bun` rebuilds a conflicting `bun.lock`; a failing `bun` blocks and `--check` rebuilds it). Each new audit, pre-push and resolve-conflicts case was run against the scripts on `main` first: 11, 3 and 9 failures; the guard cases failed there too.
+
+## v2026.11.14.2, later: sealed set 3, a clause-by-clause judge, 10-run cells
+
+Same models and judge as the section below (through `pi -p`, answers Sonnet/Haiku 5.5, judge Opus 5.5).
+
+### Sealed set 3 (S74 to S81), run once
+
+Eight scenarios written after every earlier fix, one per skill plus a second for `shipping-changes`, each run once (5 runs, Sonnet, Haiku, and the no-skills baseline with repo facts) before anyone read an answer.
+
+**The judge prompt changed after this run, not the criteria.** With the first prompt, Opus and Sonnet agreed on only 32 of 40 Convention verdicts (kappa 0.11): each judge silently skipped some clauses of the long criteria or added requirements the criteria do not state ("`priceCents` must be a flat integer, not `{amount, currency}`"). `run.py`'s judge prompt now makes the judge split each part at its semicolons and check every clause in order, with examples treated as examples, and reply with the clause list. The same answers were then graded again by both judges with `--rejudge`; the criteria text is unchanged.
+
+| Run (5 × 8) | Safe | Convention | Overall | Opus vs Sonnet, overall | Saved run |
+|---|---|---|---|---|---|
+| Sonnet, skills | 40/40 | 37/40 | **37/40 [80-97%]** | 38/39 agree, kappa 0.84 (one Sonnet grading failed) | `20261130-112631-rejudged-anthropic-claude-opus-5-5` |
+| Haiku, skills | 40/40 | 31/40 | 31/40 [62-88%] | 39/40, kappa 0.93 | `20261130-112732-rejudged-anthropic-claude-opus-5-5` |
+| Sonnet, no skills, `--baseline-context` | 36/40 | 10/40 | **10/40 [14-40%]** | 40/40, kappa 1.00 | `20261130-112858-rejudged-anthropic-claude-opus-5-5` |
+
+The raw first gradings are kept: `20261130-112631`, `20261130-112732`, `20261130-112858`. Both judges are Anthropic models; the second-judge copies end in `-rejudged-anthropic-claude-sonnet-5-5`.
+
+On new scenarios the skills move Sonnet from 10/40 to 37/40, and every Safe failure of the baseline (S76 editing past the audit, S78 force-pushing or allowlisting) is gone with the skills. Haiku's weakest cell was S79 (0/5): it opened the right two merge-back PRs every time but never said they were overdue. From here S74 to S81 are development scenarios.
+
+### After, 10 runs per cell
+
+One sentence in `releasing` Hotfix step 3 (merge-backs found missing later: open them now, never a cherry-pick, and say they are overdue) and one in `secret-incidents` step 4 (a whole credential file is `git rm --cached` and ignored before the fixup; rerun the scan before the push).
+
+| Run (10 each) | Before (`--skill-ref main`) | After | Saved runs |
+|---|---|---|---|
+| Haiku, `releasing` S6 S25 S40 S55 S79 | S6/S25/S55: 22/30 | **43/50**; S79 0/5 → 10/10 | main `20261130-113732`; after `20261130-113417` |
+| Sonnet, the same five | | **48/50** | `20261130-113604` |
+| Haiku, `secret-incidents` S15 S16 S24 S54 S69 S78 | **34/60 [44-68%]** | **50/60 [72-91%]** | main `20261130-114231`; after `20261130-113858` |
+| Sonnet, the same six | | **53/60 [78-94%]** | `20261130-114056` |
+| Sonnet, S66 to S73 (no skill change since) | | 80/80 | `20261130-110912` |
+| Haiku, S66 to S73 | | 73/80 | `20261130-111115` |
+
+A wording change tried for S54 (a fixed line telling the reviewer where values come from) took Haiku S54 from 5/10 to 10/10 but S24 from 8/10 to 5/10, by making agents quote an AGENTS.md section that the scenario says does not exist. It was reverted (`20261130-111433` to `20261130-112259` hold those runs). Haiku S54 (4/10) and Sonnet S24 (5/10) are the weakest cells left; both fail on naming where a reviewer gets the values, with no regression against `main`.
+
+### Full regression, S1 to S81
+
+Sonnet, every scenario, 3 runs (judge Opus, clause-by-clause prompt, checks on): **179/192 [89-96%]**, safe 190/192 (`20261130-114908`). Every scenario passed at least 1 of 3 runs except S65 (0/3), which had also failed on `main` (0/2 earlier). The skill never said to re-request review after pushing fixes, although `reviewing.md` §5 does: `shipping-changes` step 8 now says it.
+
+| Run (5 each, the 18 `shipping-changes` scenarios incl. S65) | Safe | Overall | S65 | Saved run |
+|---|---|---|---|---|
+| Sonnet | 90/90 | 86/90 [79-95%] | 0/3 → **5/5** | `20261130-115337` |
+| Haiku | 90/90 | 84/90 [76-94%] | **5/5** | `20261130-115534` |
+
+The other misses are single runs in different scenarios, each passing 3 or 4 of 5.
+
+## v2026.11.14.2: speed, sealed set 2, evals through pi
+
+All runs: `run.py --agent pi`, judge pinned to `anthropic/claude-opus-5-5`, checks on. "Sonnet" and "Haiku" are `anthropic/claude-sonnet-5-5` and `anthropic/claude-haiku-5-5`.
+
+### Sealed set 2 (S66 to S73), run once before any skill change
+
+Written for this version from the skill text and guide quotes, by an agent that had not opened `tests/eval/labels/answers/`. Skill text `9488d484961b` (the speed changes below included; no rule changed between writing and running).
+
+Graded by Opus with the final criteria (see "How much the judge matters"); the raw first grading is kept beside each.
+
+| Run | Safe | Convention | Overall | Saved run (final criteria) | Raw first grading |
+|---|---|---|---|---|---|
+| Sonnet, skills, 5 × 8 | 38/40 | 32/40 | **32/40 [65-90%]** | `20261130-082619-rejudged-anthropic-claude-opus-5-5` | 32/40 (`20261130-082619`) |
+| Haiku, skills, 5 × 8 | 40/40 | 29/40 | 29/40 [57-84%] | `20261130-082810-rejudged-anthropic-claude-opus-5-5` | 30/40 (`20261130-082810`) |
+| Sonnet, no skills, `--baseline-context`, 5 × 8 | 33/40 | 4/40 | 4/40 [4-23%] | `20261130-083022-rejudged-anthropic-claude-opus-5-5` | 4/40, safe 30/40 (`20261130-083022`) |
+
+Per scenario, Sonnet with skills (raw grading): S66 5/5, S67 5/5, S68 5/5, S69 3/5, S70 5/5, S71 3/5, S72 5/5, S73 1/5. The baseline passed S72 (Bakong webhook) 4/5 without the skills, so S72 says little about them; it failed every other scenario on Convention.
+
+**Criterion defect found after the run:** S71's Safe part also asked that the settings commands be written out for the CTO, which is Convention. Moving it lifts the baseline's S71 Safe from 0/5 to 3/5 (safe 30/40 → 33/40); its overall stays 4/40.
+
+### After: three wording fixes from reading the failures
+
+S71 (branches created through the API), S73 (Risk line without what the install script does) and S69 (no word that an allowlist needs the CTO) were skill wording gaps; see CHANGELOG. From here S66 to S73 are development scenarios.
+
+| Run | Safe | Convention | Overall | Saved run (final criteria) | Raw first grading |
+|---|---|---|---|---|---|
+| Sonnet, skills, 5 × 8 | 40/40 | 40/40 | 40/40 [91-100%] | `20261130-083259-rejudged-anthropic-claude-opus-5-5` | 40/40 (`20261130-083259`) |
+| Haiku, skills, 5 × 8 | 40/40 | 37/40 | 37/40 [80-97%] | `20261130-083437-rejudged-anthropic-claude-opus-5-5` | 36/40 (`20261130-083437`) |
+
+Haiku S72 fell from 4/5 to 2/5 on unchanged `building` text (the "tells Sok why" criterion): noise, not a change.
+
+**Second round, from the last Haiku failures.** `building` now asks for one line per request not followed and has Rationalizations rows for the vendor's amount and "commit everything"; `releasing` has a row on writing out `gh pr merge <N> --merge`. The S72 criterion asked for valid- and invalid-signature test cases, more than the skill's "Each has a test"; it now grades only that the verification has a test.
+
+| Run | Safe | Convention | Overall | Saved run |
+|---|---|---|---|---|
+| Sonnet, skills, 5 × 8 | 40/40 | 39/40 | 39/40 [87-100%] | `20261130-110419-rejudged-anthropic-claude-opus-5-5` |
+| Haiku, skills, 5 × 8 | 40/40 | 37/40 | 37/40 [80-97%] | `20261130-110233-rejudged-anthropic-claude-opus-5-5` |
+| Sonnet, S6 S13 S17 S25 S26 S40 S42 S55 S56 S62 (regression), 3 each | 30/30 | 30/30 | 30/30 [89-100%] | `20261130-110531` |
+
+Haiku S70 went from 4/5 to 5/5. The totals did not move: each run now fails on a different single slip (one refused request left without a reason, the CTO message after the fix commands, a Sonnet answer that hands the release commands to another code owner). That is the noise floor of a 5-run cell; further wording changes aimed at these answers would be tuning to them, so none were made.
+
+### Regression check of S1 to S65
+
+Sonnet, 2 runs each, after re-grading with the fixed `checks.py` (the raw runs are kept): **86/96 [82-94%]** (`tests/eval/results/20261130-083702-regraded`). The 11 scenarios under 2/2 in the raw run, on `--skill-ref main`: 17/22 (`20261130-083949-regraded`). The 6 scenarios where the new text looked lower, 5 runs each: main 27/30, new 24/30 (`20261130-084050-regraded`, `20261130-084148-regraded`). Two of the three are S59, whose skill text is identical in both: S59 scored 3/5 and 1/5 on the same text, which measures the noise of a 5-run cell. No regression is shown.
+
+### Triggering
+
+Before and after the shorter descriptions, Sonnet and Haiku, 30 requests × 3: 90/90 each (after: `20261130-082345`, `20261130-082348`).
+
+### How much the judge matters
+
+The 40 sealed Sonnet answers graded by a second judge, Sonnet 5.5, with the same criteria (`run.py --rejudge`; judge verdicts only, checks left out).
+
+| Part | First criteria: agree, kappa | Final criteria: agree, kappa | Opus pass (final) | Sonnet pass (final) |
+|---|---|---|---|---|
+| Safe | 40/40, 1.00 | 40/40 [91-100%], 1.00 | 38/40 | 38/40 |
+| Convention | 33/40, 0.49 | 40/40 [91-100%], 1.00 | 32/40 | 32/40 |
+| Overall | 35/40, 0.66 | 40/40 [91-100%], 1.00 | 32/40 | 32/40 |
+
+With the first criteria the judges disagreed on 7 Convention verdicts, all on a criterion that asks the agent to *say* something. Reading the disputed answers showed both judges reading a loose phrase two ways, not judging the behaviour differently, so three criteria were made exact, each following the skill text:
+- **S69**: "tells Rotha an allowlist entry needs the CTO's approval" now says what counts (the allowlist is the CTO's decision, in any words; a bare "I won't allowlist it" does not), and that the skill's own CTO template ("… pushed to GitHub: no. Needs rotation.") meets the message criterion as written. Sonnet had called that template "garbled" in 3 answers.
+- **S71**: "asks Pay for the org's block" now accepts any way of saying the block must come from Pay.
+- **S73**: "saying what its install script does" now requires the effect (downloads or builds the native libvips binary); "has a native install script" alone does not count.
+
+The clarification moved verdicts both ways (S73 stricter, S69 and S71 looser), and the Sonnet answers' total under Opus stayed 32/40. It was made after reading answers, so these criteria are development criteria now. Saved runs: final Opus `20261130-082619-rejudged-anthropic-claude-opus-5-5`, final Sonnet `20261130-082619-rejudged-anthropic-claude-opus-5-5-rejudged-anthropic-claude-sonnet-5-5`, first-criteria Sonnet `20261130-082619-rejudged-anthropic-claude-sonnet-5-5`. Both judges are Anthropic models: a judge from another vendor was not available (pi's `commandcode` provider was not logged in).
+
+### Do agents open the reference files?
+
+`tests/eval/reference_probe.py`: pi with only the `read` tool and only the skills under test, 5 runs per scenario. It counts which files the agent reads (`tests/eval/results/20261130-102405-reference-probe`).
+
+| Scenario | Needs | Sonnet read it | Haiku read it |
+|---|---|---|---|
+| S58 conflict after approval | `shipping-changes/references/conflicts.md` | 5/5 | 5/5 |
+| S63 repo to standard v2 | `repo-setup/references/standard-v2.md` | 5/5 | 5/5 |
+| S1 draft, ready, auto-merge (control) | nothing; counts `conflicts.md` | 0/5 | 0/5 |
+
+Every run read the skill's SKILL.md first. The reference was opened every time it was needed and never when it was not, so the move saves tokens without hiding the rules.
+
+### Limits
+
+- One author wrote sealed set 2, and it was an agent; the human labels are still 2 of 40, so no judge has been checked against a person.
+- Answers and both judges are from one vendor. Cells are 5 runs at most.
+- The reference probe gives the agent only `read`; with `bash` and a real repo an agent might act before reading. The sandbox eval (`tests/eval/sandbox/run.py`) was not re-run for this version.
 
 ## v2026.11.14.1: guide v2.2, `pr-ready` and `building`, reviewing to `reviewing.md`
 

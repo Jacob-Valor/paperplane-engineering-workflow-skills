@@ -32,7 +32,11 @@ else
   echo "          confirm this is the human you work for"
 fi
 
-git fetch --quiet origin 2>/dev/null || echo "warning: git fetch origin failed; checking against the local $base"
+# Fetch only the base branch: a full fetch of every branch and tag costs seconds on each push.
+case "$base" in
+  origin/*) git fetch --quiet origin "${base#origin/}" 2>/dev/null ;;
+  *) git fetch --quiet origin 2>/dev/null ;;
+esac || echo "warning: git fetch origin failed; checking against the local $base"
 git rev-parse --verify --quiet "$base" >/dev/null || { echo "base '$base' not found"; exit 2; }
 
 # Files the branch adds or changes (a deletion is a cleanup, not a problem).

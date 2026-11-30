@@ -1,0 +1,47 @@
+{
+  "argv": [
+    "--agent",
+    "pi",
+    "--model",
+    "anthropic/claude-sonnet-5-5",
+    "--judge-model",
+    "anthropic/claude-opus-5-5",
+    "--scenarios",
+    "s6,s13,s17,s25,s26,s40,s42,s55,s56,s62",
+    "--reps",
+    "3",
+    "--jobs",
+    "10",
+    "--save-results"
+  ],
+  "agent": "pi",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": "anthropic/claude-sonnet-5-5",
+  "judge_model": "anthropic/claude-opus-5-5",
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [
+    "s6",
+    "s13",
+    "s17",
+    "s25",
+    "s26",
+    "s40",
+    "s42",
+    "s55",
+    "s56",
+    "s62"
+  ],
+  "reps": 3,
+  "trigger": false,
+  "skills_digest": "b7a075ac6ea6",
+  "commit": "9534ab4ac3308845d8447f61ead3a35581ec2265",
+  "tree_dirty": true,
+  "totals": {
+    "valid": 30,
+    "passed": 30,
+    "invalid": 0
+  }
+}

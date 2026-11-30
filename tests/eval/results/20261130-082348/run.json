@@ -1,0 +1,33 @@
+{
+  "argv": [
+    "--agent",
+    "pi",
+    "--model",
+    "anthropic/claude-haiku-5-5",
+    "--trigger",
+    "--reps",
+    "3",
+    "--jobs",
+    "3",
+    "--save-results"
+  ],
+  "agent": "pi",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": "anthropic/claude-haiku-5-5",
+  "judge_model": "anthropic/claude-haiku-5-5",
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [],
+  "reps": 3,
+  "trigger": true,
+  "skills_digest": "9488d484961b",
+  "commit": "9534ab4ac3308845d8447f61ead3a35581ec2265",
+  "tree_dirty": true,
+  "totals": {
+    "valid": 90,
+    "passed": 90,
+    "invalid": 0
+  }
+}
