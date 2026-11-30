@@ -2,7 +2,21 @@
 
 Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Test numbers for each change are in [`tests/RESULTS.md`](tests/RESULTS.md).
 
+## v2026.11.14.3
+
+Matches the guide of 2026-11-14 (standard v2.2) again: back to **pnpm only**. Reverts v2026.11.24.1 below (#33).
+
+### Why
+v2026.11.24.1 cited a guide change, "accept bun as well as pnpm", that does not exist in `paperplanehq/paperplane-engineering`. No branch of the guide has it (checked 2026-11-30), and its README §5 still says: "**Never** run `npm install`, `yarn` or `bun install` … CI rejects it". So the skills had been allowing something the guide forbids and its CI rejects.
+
+### Changed
+- Skills, guard, `pre-push.sh`, `resolve-conflicts.sh`, `audit.sh` and their tests are as they were in v2026.11.14.2: one lockfile, `pnpm-lock.yaml`; `bun.lock` is a second lockfile. Every `guide-version` is back to `2026-11-14`.
+- **`shipping-changes`**: the Hard rules row says bun may stay as a **test runner** (`bun test`) where a repo already uses it (guide §5). The guard already allowed it; `test-hooks.sh` now checks that it does.
+- If the CTO adopts bun in the guide, re-apply #33.
+
 ## v2026.11.24.1
+
+> Reverted in v2026.11.14.3: the guide change it cites does not exist.
 
 Matches the guide of 2026-11-24 (standard v2.3: package manager **pnpm or bun**). Before: 2026-11-14.
 
