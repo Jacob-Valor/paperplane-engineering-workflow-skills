@@ -1680,6 +1680,15 @@ check_string() {
             k=$j
             while [ "$k" -lt "$n" ] && [ "${s:k:1}" != $'\n' ]; do k=$((k+1)); done
             body=""; hdskip=-1; HDBODY=""
+            if [ "$hds" -eq 0 ] && [ "$k" -lt "$n" ]; then
+              # One search for the delimiter line: copying the rest of the command for every body line
+              # was O(n^2) (a 4000-line heredoc took 1.4 s per call). <<- keeps the loop below.
+              line=$'\n'${s:k+1}$'\n'; body=${line%%$'\n'"$hd"$'\n'*}
+              if [ "${#body}" -lt "${#line}" ]; then
+                hdskip=$((k+${#body}+1+${#hd})); HDBODY=${body:1}; [ -n "$HDBODY" ] && HDBODY+=$'\n'
+              fi
+              k=$n
+            fi
             while [ "$k" -lt "$n" ]; do
               line=${s:k+1}; line=${line%%$'\n'*}
               k=$((k+1+${#line}))
