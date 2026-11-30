@@ -2,6 +2,19 @@
 
 Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Test numbers for each change are in [`tests/RESULTS.md`](tests/RESULTS.md).
 
+## v2026.11.30.1
+
+Adds the guide's code structure (`architecture.md`, standard v2.3 and v2.4, 2026-11-30). Builds on v2026.11.14.3 (pnpm only).
+
+### Added
+- **`paperplane-architecture`** (guide-version 2026-11-30): the four layers, module-first folders, a "where does this go" table for backend and apps, the nine patterns, sign-in and token code in one named place (`architecture/auth.md`), `ARCHITECTURE.md` and the adoption levels L1 to L3 (existing repos are not rewritten; new modules get a repository). `references/stacks.md` maps the layers and `make check` tools for NestJS, Python, Go, React web and React Native; `references/auth.md` holds the sign-in detail, read only when writing guards, token storage or service tokens.
+- Scenarios S82 to S84 (a query in a controller with a restructure riding along, a new module that crosses boundaries, a web page with logic in the wrong layer). Triggering requests 31 and 32. Numbers in `tests/RESULTS.md`.
+- `tests/drift/check.sh` also watches the guide's `architecture.md`, `architecture/` and `stacks/`.
+
+### Changed
+- **`reviewing-prs`** point 5 reads placement before logic (`reviewing.md` §2.5, guide 2026-11-14 commit #27 and 2026-11-30), guide-version 2026-11-30. A repo with no `ARCHITECTURE.md` may carry a Risk line in place of the new module's line: team convention, not in the guide, listed in `docs/open-questions-for-cto.md`.
+- The other six skills move to guide-version 2026-11-30 with no text change. Their guide changes since 2026-11-14 were checked one by one: `architecture.md` and its pages (this skill), `reviewing.md` point 5 (`reviewing-prs`), a pointer line in README and `building.md`, the `Layers touched` template line (shipping-changes copies the template whole), CI on each unit's runners and the AI review on Haiku only (no skill names the runner or the models).
+
 ## v2026.11.14.3
 
 Matches the guide of 2026-11-14 (standard v2.2) again: back to **pnpm only**. Reverts v2026.11.24.1 below (#33).

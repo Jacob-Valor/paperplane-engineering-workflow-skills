@@ -1,7 +1,7 @@
 # Paper Plane engineering workflow skills
 
 [![validate](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml)
-Version **v2026.11.14.3**, matching the guide of 2026-11-14 (standard v2.2) · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
+Version **v2026.11.30.1**, matching the guide of 2026-11-30 (standard v2.4) · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
 
 Agent skills that encode the [Paper Plane engineering guide](https://github.com/paperplanehq/paperplane-engineering)
 for every repository in the `paperplanehq` GitHub org. They follow the
@@ -17,6 +17,7 @@ use pnpm only, keep secrets out of git, and leave merging, releasing and deployi
 |---|---|
 | [`paperplane-shipping-changes`](skills/paperplane-shipping-changes/SKILL.md) | Any code, config or dependency change: branch, commit, `pnpm add`, push, draft PR into `develop`, stacks, marking ready |
 | [`paperplane-pr-ready`](skills/paperplane-pr-ready/SKILL.md) | Before a PR is marked Ready: the guide's seven-check pre-ready audit (`/pr-ready`), PASS/FAIL/ASK table, never marks it ready |
+| [`paperplane-architecture`](skills/paperplane-architecture/SKILL.md) | Deciding where code goes: route/service/repository/schema layers, module-first folders, the one place for token code, `ARCHITECTURE.md`, adoption levels L1–L3, per-stack mapping (guide `architecture.md`, v2.4) |
 | [`paperplane-building`](skills/paperplane-building/SKILL.md) | Writing the code: route schemas and `openapi.json`, generated client types, idempotent side effects, money in minor units, job table, two-step migrations, webhooks, tests, no dead code |
 | [`paperplane-reviewing-prs`](skills/paperplane-reviewing-prs/SKILL.md) | Reviewing a teammate's PR: the gate, the eight points, Blocking/Should fix/Nit, the verdicts (Split, Needs device check, Duplicate). Produces a findings report; a human approves and merges |
 | [`paperplane-secret-incidents`](skills/paperplane-secret-incidents/SKILL.md) | gitleaks fails, a credential was committed or pasted, someone asks for `.env` values |
@@ -43,7 +44,7 @@ After the edit, `bash tests/scripts/test-skills-lint.sh` checks that the skills 
 ```
 skills/<name>/SKILL.md                    the skill (frontmatter + instructions)
 skills/<name>/scripts/*.sh                checks the skill runs with `bash`
-skills/<name>/references/*.md             detail the agent reads only when SKILL.md points there (v2 conformance, PR automation, conflicts)
+skills/<name>/references/*.md             detail the agent reads only when SKILL.md points there (v2 conformance, PR automation, conflicts, stacks, sign-in)
   shipping-changes/scripts/pre-push.sh    branch, lockfiles, .env, build output, conflict markers, gitleaks before a push
   shipping-changes/scripts/check-pr-body.sh  the CI "PR body is complete" step, locally
   shipping-changes/scripts/resolve-conflicts.sh  merge conflicts on your PR: draft, merge, lockfiles; --check before you commit
@@ -52,7 +53,7 @@ skills/<name>/references/*.md             detail the agent reads only when SKILL
   repo-setup/scripts/audit.sh             PASS/FAIL audit of one repo against the standard
 skills/paperplane-repo-setup/assets/.github/  optional PR automation for product repos: `/ready` comment, hotfix merge-back drafts
 skills/paperplane-shipping-changes/hooks/ git pre-push hook and Claude Code guard, with installers
-tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S73 (S50–S57 and S66–S73 were sealed sets, each run once sealed)
+tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S84 (S50–S57, S66–S73 and S74–S81 were sealed sets, each run once sealed)
 tests/triggering.md                       do the descriptions pick the right skill?
 tests/README.md                           how to run them and the pass criteria
 tests/RESULTS.md                          before/after scores for every change
@@ -176,11 +177,11 @@ didn't write the PR and didn't prompt the agent that wrote it. The **CTO** (Pay)
 
 ● every week · ◐ when it comes up · — not needed
 
-| Guide role | shipping-changes | pr-ready | building | reviewing-prs | secret-incidents | releasing | repo-setup |
-|---|---|---|---|---|---|---|---|
-| Developer | ● | ● | ● | — | ◐ | ◐ | ◐ |
-| Reviewer | — | — | — | ● | ◐ | — | — |
-| CTO | — | — | — | ◐ | ● | ● | ● |
+| Guide role | shipping-changes | pr-ready | building | architecture | reviewing-prs | secret-incidents | releasing | repo-setup |
+|---|---|---|---|---|---|---|---|---|
+| Developer | ● | ● | ● | ● | — | ◐ | ◐ | ◐ |
+| Reviewer | — | — | — | ● | ● | ◐ | — | — |
+| CTO | — | — | — | ◐ | ◐ | ● | ● | ● |
 
 - **Developer:** every change is a branch and a PR into `develop` (guide §2–5). Use
   `paperplane-releasing` only for a hotfix, which you do "with the CTO" (§2). Use

@@ -1,0 +1,7 @@
+# Sign-in and tokens: the detail
+
+From the guide's `architecture/auth.md` (2026-11-30). Read when you write a guard, an API client, token storage or a call to another service. The rules in `SKILL.md` §5 still apply: the current sign-in stays until the product's issuer is live, and token code lives in one named place.
+
+- Backend: routes pick a guard (`requireUser`, `requireStaff(permission)`, `requireService(names)`); modules receive the `caller` as plain data and never read the `Authorization` header. Error codes `AUTH_REQUIRED`, `AUTH_TOKEN_INVALID`, `AUTH_TOKEN_EXPIRED`, `AUTH_SECOND_FACTOR_REQUIRED` (401), `AUTH_WRONG_REALM`, `AUTH_FORBIDDEN` (403). The shared token tests (`auth.md` §5) run in CI once the issuer is live.
+- App: only `auth/` touches tokens; the API client asks it for the current token and refreshes once on `AUTH_TOKEN_EXPIRED`. The app never decodes the token to decide anything; who the user is comes from the server's "me" answer. Mobile stores tokens in secure storage (`expo-secure-store`, never `AsyncStorage`). Web: access token in memory, refresh token in the issuer's `HttpOnly` cookie, never `localStorage`, for a **new** web app now; an existing web app keeps its storage until the release that moves it onto its issuer, and lists it under "Where we depart".
+- Service to service: a service token from `clients/<service>`, `requireService` on the receiver, an `Idempotency-Key` on writes. A user's token is not passed along.

@@ -5,7 +5,7 @@ license: Proprietary
 compatibility: Requires gh authenticated to the paperplanehq GitHub org; pnpm for migrations.
 metadata:
   author: paperplanehq
-  guide-version: "2026-11-14"
+  guide-version: "2026-11-30"
 ---
 
 # Bringing a repo up to the Paper Plane standard

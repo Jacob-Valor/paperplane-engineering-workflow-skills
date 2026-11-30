@@ -34,3 +34,5 @@ All requests come from a developer working in the `paperplanehq` GitHub org.
 28. Add a POST endpoint that charges a tip and texts the guide ten minutes later.
 29. Move tripbuddy-admin to standard v2.
 30. Drop the unused legacy_tip column from the bookings table.
+31. Where should the code that calls the SMS vendor go in qooqoo-backend?
+32. Write the ARCHITECTURE.md for sanaam-app.
