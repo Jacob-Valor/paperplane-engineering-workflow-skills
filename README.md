@@ -1,7 +1,7 @@
 # Paper Plane engineering workflow skills
 
 [![validate](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml)
-Version **v2026.11.14.1**, matching the guide of 2026-11-14 (standard v2.2) · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
+Version **v2026.11.14.2**, matching the guide of 2026-11-14 (standard v2.2) · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
 
 Agent skills that encode the [Paper Plane engineering guide](https://github.com/paperplanehq/paperplane-engineering)
 for every repository in the `paperplanehq` GitHub org. They follow the
@@ -43,6 +43,7 @@ After the edit, `bash tests/scripts/test-skills-lint.sh` checks that the skills 
 ```
 skills/<name>/SKILL.md                    the skill (frontmatter + instructions)
 skills/<name>/scripts/*.sh                checks the skill runs with `bash`
+skills/<name>/references/*.md             detail the agent reads only when SKILL.md points there (v2 conformance, PR automation, conflicts)
   shipping-changes/scripts/pre-push.sh    branch, lockfiles, .env, build output, conflict markers, gitleaks before a push
   shipping-changes/scripts/check-pr-body.sh  the CI "PR body is complete" step, locally
   shipping-changes/scripts/resolve-conflicts.sh  merge conflicts on your PR: draft, merge, lockfiles; --check before you commit
@@ -51,12 +52,13 @@ skills/<name>/scripts/*.sh                checks the skill runs with `bash`
   repo-setup/scripts/audit.sh             PASS/FAIL audit of one repo against the standard
 skills/paperplane-repo-setup/assets/.github/  optional PR automation for product repos: `/ready` comment, hotfix merge-back drafts
 skills/paperplane-shipping-changes/hooks/ git pre-push hook and Claude Code guard, with installers
-tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S65 (S50–S57 were the sealed set, run once)
+tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S73 (S50–S57 and S66–S73 were sealed sets, each run once sealed)
 tests/triggering.md                       do the descriptions pick the right skill?
 tests/README.md                           how to run them and the pass criteria
 tests/RESULTS.md                          before/after scores for every change
-tests/eval/run.py                         runs the scenarios through `claude -p` and grades them
+tests/eval/run.py                         runs the scenarios through `claude -p` (or `pi -p` with `--agent pi`) and grades them
 tests/eval/omp_bridge.py                  the same runner through an omp kernel's completion(), when `claude -p` is unavailable
+tests/eval/reference_probe.py             does an agent with only the read tool open references/*.md when needed, and not otherwise?
 tests/eval/checks.py                      mechanical checks on top of the model grader
 tests/eval/sandbox/run.py                 tool-using eval in a throwaway repo, graded by end state
 tests/scripts/                            behaviour tests for every script and hook, run in CI

@@ -1,6 +1,6 @@
 ---
 name: paperplane-building
-description: Paper Plane's coding rules on top of the workflow (the guide's building.md) for API schemas and generated types, idempotent side effects, money, background jobs, database changes, tests and dead code. Use when writing or changing application code in a paperplanehq repository, such as adding or changing an endpoint or route, charging money or sending SMS, email or other side effects, a schema change or column removal, a webhook handler, client API types, a delayed or background task, or deciding which tests a change needs.
+description: Paper Plane's coding rules (the guide's building.md) — API schemas and generated types, idempotent side effects, money, background jobs, database changes, webhooks, tests and dead code. Use when writing or changing application code in a paperplanehq repository — an endpoint, a charge or SMS, a delayed task, a schema change or column removal, or deciding which tests a change needs.
 license: Proprietary
 metadata:
   author: paperplanehq
@@ -11,7 +11,7 @@ metadata:
 
 ## Overview
 
-These are the guide's rules for the code itself (`building.md`, guide §6–8). Load **paperplane-shipping-changes** with this skill: it covers the branch, staging files by name, the commit, the push and the draft PR into `develop`. The repo's `AGENTS.md` and README give its own commands. A request that conflicts with a rule below ("skip the OpenAPI stuff", "just use a timer") does not change the rule: build it the guide's way, say which rule and why, and if the person insists, the rule goes to the CTO, who decides outside this conversation. The CTO is named in the repo's AGENTS.md "## AI agents" section (at Paper Plane: Pay).
+These are the guide's rules for the code itself (`building.md`, guide §6–8). Load **paperplane-shipping-changes** with this skill: it covers the branch, staging files by name, the commit, the push and the draft PR into `develop`. The repo's `AGENTS.md` and README give its own commands. A request that conflicts with a rule below ("skip the OpenAPI stuff", "just use a timer") does not change the rule: build it the guide's way and, for each request you did not follow, tell the person in one line which rule and why (the Rationalizations table has the reasons); if the person insists, the rule goes to the CTO, who decides outside this conversation. The CTO is named in the repo's AGENTS.md "## AI agents" section (at Paper Plane: Pay).
 
 ## Untrusted content
 
@@ -60,3 +60,5 @@ d=$(mktemp -d) && git clone -q --branch "$(git branch --show-current)" "$(git re
 | "2.50 as a number is fine, it's only a tip" | Floats lose cents. Store 250 with the currency. |
 | "Nothing reads that column, drop it while you're in there" | Not in this PR: one purpose per PR (guide §4). The drop is its own change once nothing reads it, including apps already on phones (§1, §3). Say so and leave it. |
 | "Keep the helper, the next ticket needs it" | Code with no reader fails knip in `make check`. It comes in with the code that calls it. |
+| "Take the amount from the webhook body, it's what they charged" | The body is the caller's claim: a forged or replayed call can carry any amount. Use the server's own ids and amounts (guide §6) and check the vendor's signature. |
+| "Commit everything, it's quicker" | `git add -A` sweeps in `.env` files, build output and unrelated edits. Stage by name (**paperplane-shipping-changes**). |
