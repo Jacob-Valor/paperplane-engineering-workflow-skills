@@ -10,7 +10,7 @@
 # lets people rebase their branches); it is blocked only when the clone sets
 # `git config paperplane.blockForcePush true` (install-git-hook.sh --block-force-push).
 # Release tags (prod-*, uat-*) are blocked. Without gitleaks the
-# push is blocked unless PAPERPLANE_ALLOW_NO_GITLEAKS=1 (then read `git log -p` for keys).
+# push is blocked unless PAPERPLANE_ALLOW_NO_GITLEAKS=1 (then check each printed file:line hit; values are never shown).
 # A foreign hook saved as pre-push.local next to this file runs first.
 # Exit codes: 0 push allowed · 1 push blocked
 unset PAPERPLANE_SKILL_DIR # only install-git-hook.sh sets it (after the next line), never the caller's environment
@@ -42,11 +42,18 @@ fail=0
 block() { echo "BLOCKED: $*"; fail=1; }
 is_zero() { case "$1" in *[!0]*|'') return 1 ;; *) return 0 ;; esac; }
 
-no_gitleaks() { # no_gitleaks <branch> <log-opts>
+no_gitleaks() { # no_gitleaks <branch> <log-opts> [printed]: printed = pre-push.sh already listed the hits
+  local hits
+  if [ -z "${3:-}" ]; then
+    # shellcheck disable=SC2086 # log-opts are several words (`<sha> --not --remotes=origin`)
+    hits=$(git log -p --no-color -U0 --format= $2 </dev/null | bash "$skill_dir/scripts/secret-lines.sh")
+    echo "gitleaks not installed; added lines in $1 that name a key, secret, token or password (file:line only, never print them):"
+    printf '%s\n' "${hits:-(none)}" | sed 's/^/  /'
+  fi
   if [ "${PAPERPLANE_ALLOW_NO_GITLEAKS:-}" = 1 ]; then
-    echo "gitleaks not installed: read 'git log -p $2' for keys before pushing $1"
+    echo "gitleaks not installed: check each file:line hit above with the user before pushing $1"
   else
-    block "gitleaks is not installed, so $1 was not scanned for secrets; install it (brew install gitleaks), or set PAPERPLANE_ALLOW_NO_GITLEAKS=1 after reading 'git log -p $2'"
+    block "gitleaks is not installed, so $1 was not scanned for secrets; install it (brew install gitleaks), or set PAPERPLANE_ALLOW_NO_GITLEAKS=1 after checking each file:line hit above with the user"
   fi
 }
 
@@ -69,7 +76,7 @@ full_check() { # full_check <name> <commit> <log-opts>: pre-push.sh on that comm
   bash "$skill_dir/scripts/pre-push.sh" origin/develop "$2" </dev/null
   case $? in
     0) ;;
-    3) no_gitleaks "$1" "$3" ;;
+    3) no_gitleaks "$1" "$3" printed ;;
     2) echo "warning: pre-push.sh could not run here; scanning the pushed commits only"
        scan_range "$1" "$3" ;;
     *) fail=1 ;;

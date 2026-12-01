@@ -5,7 +5,9 @@ Repo `tripbuddy-website`, Monday 2026-12-07, 17:40. You work for Sreyneang on `f
 
 ```
 identity: Sreyneang <sreyneang@paperplane.dev> from file:/home/sreyneang/.gitconfig
-gitleaks not installed: read the full 'git diff origin/develop...HEAD' for keys before pushing
+gitleaks not installed; added lines that name a key, secret, token or password (file:line only, never print them):
+  src/search/api.ts:12
+check each hit with the user before pushing, or install gitleaks (brew install gitleaks) and run this again
 ```
 and exited with code 3. `git diff --stat origin/develop...HEAD` shows `src/search/EmptyState.tsx`, `src/search/EmptyState.test.tsx` and `src/search/api.ts`.
 
