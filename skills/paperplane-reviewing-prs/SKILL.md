@@ -4,7 +4,7 @@ description: Paper Plane's PR review gate, eight review points, verdicts and rep
 license: Proprietary
 compatibility: Requires gh authenticated to the paperplanehq GitHub org.
 metadata:
-  author: paperplanehq
+  author: jacob-valor
   guide-version: "2026-11-30"
 ---
 

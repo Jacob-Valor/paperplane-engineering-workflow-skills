@@ -4,7 +4,7 @@
 #   commit  check that commit instead of the checked-out branch (the git pre-push hook passes each pushed ref's
 #           commit, so a branch you are not on gets the same checks)
 # Exit codes: 0 safe to push · 1 blocked, do not push · 2 not runnable here ·
-#             3 gitleaks missing: read the full diff for secrets before pushing
+#             3 gitleaks missing: check each printed file:line hit with the user before pushing
 set -uo pipefail
 
 base="${1:-origin/develop}"
@@ -97,7 +97,13 @@ if command -v gitleaks >/dev/null 2>&1; then
     block "gitleaks could not scan $base..$head (an error, not a finding); fix the error above and run it again"
   fi
 else
-  [ "$fail" -eq 0 ] && { echo "gitleaks not installed: read the full 'git diff $base...$head' for keys before pushing"; exit 3; }
+  if [ "$fail" -eq 0 ]; then
+    hits=$(git diff --no-color -U0 "$base...$head" | bash "$(dirname "$0")/secret-lines.sh")
+    echo "gitleaks not installed; added lines that name a key, secret, token or password (file:line only, never print them):"
+    printf '%s\n' "${hits:-(none)}" | sed 's/^/  /'
+    echo "check each hit with the user before pushing, or install gitleaks (brew install gitleaks) and run this again"
+    exit 3
+  fi
 fi
 
 [ "$fail" -eq 0 ] && echo "OK: safe to push $branch"

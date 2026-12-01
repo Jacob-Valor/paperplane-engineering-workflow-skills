@@ -96,6 +96,15 @@ if command -v gitleaks >/dev/null 2>&1; then
   git reset -q --hard HEAD~1
 fi
 expect "pre-push exits 3 without gitleaks" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+grep -q '^  (none)$' /tmp/pp-test-out.$$ || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: a clean branch lists no hits"; }
+git switch -qc fix/nogl-hits
+printf 'x\nconst apiKey = "pp_VALUE_9f3a"\n' > s.ts; git add s.ts; git commit -qm "new file"
+printf 'one\ntwo\nPASSWORD=pp_VALUE_77c1\nthree\n' > a; git commit -qam "edit mid-file"
+expect "pre-push without gitleaks lists hits" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+{ grep -qx '  s.ts:2' /tmp/pp-test-out.$$ && grep -qx '  a:3' /tmp/pp-test-out.$$; } \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: hits are file:line"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+grep -q 'pp_VALUE' /tmp/pp-test-out.$$ && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: printed a value"; }
+git switch -q fix/x
 
 # check-pr-body.sh
 cat > good.md <<'EOF'

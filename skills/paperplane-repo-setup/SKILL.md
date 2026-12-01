@@ -4,7 +4,7 @@ description: Paper Plane's standard files, CI and repo settings, copied from the
 license: Proprietary
 compatibility: Requires gh authenticated to the paperplanehq GitHub org; pnpm for migrations.
 metadata:
-  author: paperplanehq
+  author: jacob-valor
   guide-version: "2026-11-30"
 ---
 

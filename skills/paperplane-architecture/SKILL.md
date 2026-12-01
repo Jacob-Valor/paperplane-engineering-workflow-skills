@@ -3,7 +3,7 @@ name: paperplane-architecture
 description: Paper Plane's code structure (the guide's architecture.md) — four layers (route or screen, service, repository or API client, schema), module-first folders, where a line of code goes, the one place for token code, ARCHITECTURE.md and the adoption levels L1 to L3. Use when deciding where code lives in a paperplanehq repository, adding a module, feature, screen, job or outside-system wrapper, starting a new service or app, writing ARCHITECTURE.md, or wiring sign-in and token checks.
 license: Proprietary
 metadata:
-  author: paperplanehq
+  author: jacob-valor
   guide-version: "2026-11-30"
 ---
 

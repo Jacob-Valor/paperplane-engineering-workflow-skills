@@ -4,6 +4,11 @@ Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Te
 
 ## Unreleased
 
+### Security
+- **Pre-push without gitleaks** (`pre-push.sh`, git hook): the fallback told the agent to read the full diff (or `git log -p`) for keys, which put any secret in its context. The new `scripts/secret-lines.sh` prints only `file:line` for added lines that name a key, secret, token or password; `pre-push.sh` exit 3 and the hook's `PAPERPLANE_ALLOW_NO_GITLEAKS=1` path print those hits for the user to check, never the lines (Snyk W007).
+- **Secret incidents**: a secret the user pastes into the conversation is never repeated, stored, tested or used; refer to it by type only (Snyk W007).
+- Skill metadata `author` is now `jacob-valor`, the publisher on skills.sh (Gen Agent Trust Hub flagged the `paperplanehq` author as a mismatch).
+
 ### Fixed
 - **Tests**: `test-shipping-scripts.sh` failed ("pre-push exits 3 without gitleaks: exit 0") and `test-hooks.sh` silently skipped its three missing-gitleaks git-hook tests on any machine with gitleaks in `/usr/bin`, because both hid gitleaks with `PATH=/usr/bin:/bin`. They now build a folder of links to every command on `PATH` except gitleaks and run with that. CI was unaffected (its runners have no gitleaks in `/usr/bin`).
 

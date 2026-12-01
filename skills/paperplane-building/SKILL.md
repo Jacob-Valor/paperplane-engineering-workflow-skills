@@ -3,7 +3,7 @@ name: paperplane-building
 description: Paper Plane's coding rules (the guide's building.md) — API schemas and generated types, idempotent side effects, money, background jobs, database changes, webhooks, tests and dead code. Use when writing or changing application code in a paperplanehq repository — an endpoint, a charge or SMS, a delayed task, a schema change or column removal, or deciding which tests a change needs.
 license: Proprietary
 metadata:
-  author: paperplanehq
+  author: jacob-valor
   guide-version: "2026-11-30"
 ---
 

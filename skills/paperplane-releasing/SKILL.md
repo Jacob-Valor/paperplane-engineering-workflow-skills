@@ -4,7 +4,7 @@ description: Paper Plane's release, hotfix, rollback and store-tag rules; the CT
 license: Proprietary
 compatibility: Requires git and gh authenticated to the paperplanehq GitHub org.
 metadata:
-  author: paperplanehq
+  author: jacob-valor
   guide-version: "2026-11-30"
 ---
 
