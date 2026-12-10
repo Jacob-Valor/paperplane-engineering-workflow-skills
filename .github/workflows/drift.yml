@@ -30,6 +30,16 @@ jobs:
       - name: Explain the token
         run: |
           echo "Drift check reads paperplanehq/paperplane-engineering with the ORG_READ_TOKEN secret: a fine-grained PAT with read-only Contents on paperplanehq/paperplane-engineering. It runs only on the schedule and on manual dispatch (never on pull requests: a pull request could read the secret). A missing, expired or revoked token fails the run. Failed scheduled runs open or update an issue labelled drift." >> "$GITHUB_STEP_SUMMARY"
+      # An empty secret (unset, or saved with no value) reaches the step as "", not as an error. Say
+      # so here, so the issue is not read as drift: check.sh alone reports only "cannot read".
+      - name: Check the token
+        env:
+          GH_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then exit 0; fi
+          echo "ORG_READ_TOKEN is empty or not set; set it as a repository secret (Settings > Secrets and variables > Actions) to a fine-grained PAT with read-only Contents on paperplanehq/paperplane-engineering. This run checked nothing; it is not drift." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::ORG_READ_TOKEN is empty or not set; the drift check cannot run"
+          exit 1
       - name: Compare skills with the guide
         env:
           GH_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
@@ -51,7 +61,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create drift --description "drift check failed" --color D93F0B 2>/dev/null || true
-          body="The scheduled drift check failed: $RUN_URL. Either the skills drifted from the engineering guide or ORG_READ_TOKEN expired or lost access (see the step summary)."
+          body="The scheduled drift check failed: $RUN_URL. Either ORG_READ_TOKEN is empty (the \"Check the token\" step fails), it expired or lost access, or the skills drifted from the engineering guide (see the step summary)."
           number=$(gh issue list --label drift --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"
