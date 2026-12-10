@@ -10,6 +10,7 @@ Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Te
 - Skill metadata `author` is now `jacob-valor`, the publisher on skills.sh (Gen Agent Trust Hub flagged the `paperplanehq` author as a mismatch).
 
 ### Removed
+- **Live eval in CI** (`eval.yml`): the scheduled and manual jobs that ran the scenarios, triggering test and sandbox through `claude -p`, their issue notifier, and the `ANTHROPIC_API_KEY` secret. There is no paid API key for it, so every weekly run since 2026-11-02 failed at "Check the API key" without running anything (issue #26). `eval.yml` keeps the offline self-tests on pull requests; the live eval runs locally, and its thresholds moved to `docs/ci-pins.md`. `run.py --self-test` no longer reads the removed job.
 - **Drift workflow** (`drift.yml`) and its `ORG_READ_TOKEN` secret. The guide repo is private and there is no token for it, so every scheduled run since 2026-11-02 failed without checking anything (issue #25). The drift check itself stays: run `bash tests/drift/check.sh` locally with a `gh` login that can read the guide (it passed on 2026-12-10). The offline `test-drift.sh` still runs on every pull request.
 
 ### Fixed
