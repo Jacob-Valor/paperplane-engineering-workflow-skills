@@ -134,8 +134,14 @@ says "audit: names the missing lockfile" '^FAIL  file:pnpm-lock\.yaml '
 
 compliant
 serve "repos/$R" "$(settings false)"
-expect "audit: auto-merge off fails" 1 bash "$A" "$R"
-says "audit: names the auto-merge setting" '^FAIL  allow_auto_merge .*is false, want true'
+expect "audit: auto-merge off is a WARN only (the CTO's choice)" 0 bash "$A" "$R"
+says "audit: names the auto-merge setting" "^WARN  allow_auto_merge .*is false; the team convention is true .*the CTO's choice"
+serve "repos/$R" "$(settings true | sed 's/"allow_rebase_merge":false/"allow_rebase_merge":true/')"
+expect "audit: rebase merge on is a WARN only (the CTO's choice)" 0 bash "$A" "$R"
+says "audit: names the rebase setting" "^WARN  allow_rebase_merge .*is true; the team convention is false .*the CTO's choice"
+serve "repos/$R" "$(settings true | sed 's/"allow_squash_merge":true/"allow_squash_merge":false/')"
+expect "audit: squash merge off still fails" 1 bash "$A" "$R"
+says "audit: names the squash setting" '^FAIL  allow_squash_merge .*is false, want true'
 
 compliant
 serve "repos/$R/rulesets" "$(names release-tags-owner-only)"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks a branch before every `git push` in a paperplanehq repo.
 # Usage: bash scripts/pre-push.sh [base-ref] [commit]   (default base: origin/develop; default commit: HEAD)
+#   base-ref  <remote>/<branch> is fetched from that remote first
 #   commit  check that commit instead of the checked-out branch (the git pre-push hook passes each pushed ref's
 #           commit, so a branch you are not on gets the same checks)
 # Exit codes: 0 safe to push · 1 blocked, do not push · 2 not runnable here ·
@@ -33,10 +34,13 @@ else
 fi
 
 # Fetch only the base branch: a full fetch of every branch and tag costs seconds on each push.
-case "$base" in
-  origin/*) git fetch --quiet origin "${base#origin/}" 2>/dev/null ;;
-  *) git fetch --quiet origin 2>/dev/null ;;
-esac || echo "warning: git fetch origin failed; checking against the local $base"
+# <remote>/<branch> fetches from that remote (the hook passes the remote being pushed to, not always origin).
+base_remote=${base%%/*}
+if [ "$base_remote" != "$base" ] && git remote | grep -qxF -- "$base_remote"; then
+  git fetch --quiet "$base_remote" "${base#*/}" 2>/dev/null
+else
+  base_remote=origin; git fetch --quiet origin 2>/dev/null
+fi || echo "warning: git fetch $base_remote failed; checking against the local $base"
 git rev-parse --verify --quiet "$base" >/dev/null || { echo "base '$base' not found"; exit 2; }
 
 # Files the branch adds or changes (a deletion is a cleanup, not a problem).
@@ -98,7 +102,8 @@ if command -v gitleaks >/dev/null 2>&1; then
   fi
 else
   if [ "$fail" -eq 0 ]; then
-    hits=$(git diff --no-color -U0 "$base...$head" | bash "$(dirname "$0")/secret-lines.sh")
+    # Every pushed commit, not the net diff: a secret added and removed again is still in the pushed history.
+    hits=$(git log -p --no-color -U0 --format= "$base..$head" | bash "$(dirname "$0")/secret-lines.sh" | sort -u)
     echo "gitleaks not installed; added lines that name a key, secret, token or password (file:line only, never print them):"
     printf '%s\n' "${hits:-(none)}" | sed 's/^/  /'
     echo "check each hit with the user before pushing, or install gitleaks (brew install gitleaks) and run this again"

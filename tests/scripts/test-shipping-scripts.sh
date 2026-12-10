@@ -105,6 +105,14 @@ expect "pre-push without gitleaks lists hits" 3 env PATH="$nogl" bash "$S/pre-pu
   || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: hits are file:line"; sed 's/^/     /' /tmp/pp-test-out.$$; }
 grep -q 'pp_VALUE' /tmp/pp-test-out.$$ && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: printed a value"; }
 git switch -q fix/x
+git switch -qc fix/nogl-removed
+printf 'ok\nconst token = "pp_VALUE_5d2e"\n' > r.ts; git add r.ts; git commit -qm "add r"
+printf 'ok\n' > r.ts; git commit -qam "remove the token again"
+expect "pre-push without gitleaks: a secret removed in a later commit is still listed" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+grep -qx '  r.ts:2' /tmp/pp-test-out.$$ \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: scans every pushed commit, not the net diff"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+grep -q 'pp_VALUE' /tmp/pp-test-out.$$ && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: printed a removed value"; }
+git switch -q fix/x
 
 # check-pr-body.sh
 cat > good.md <<'EOF'

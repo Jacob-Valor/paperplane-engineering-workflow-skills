@@ -25,12 +25,18 @@ git fetch -q origin
 BASE=$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || echo develop)
 git diff --stat "origin/$BASE...HEAD"
 git diff "origin/$BASE...HEAD"
-gh pr view --json number,title,isDraft,baseRefName,files
-gh pr view --json body --jq .body | tee "${TMPDIR:-/tmp}/pr-body.md"   # prints the body once and saves it for the check
-bash <skills>/paperplane-shipping-changes/scripts/check-pr-body.sh "${TMPDIR:-/tmp}/pr-body.md"   # <skills>: the folder holding this skill's folder
+gh pr view --json number,title,isDraft,baseRefName,headRefName,labels,files
+N=$(gh pr view --json number --jq .number)
+bash <skills>/paperplane-shipping-changes/scripts/check-pr-body.sh --pr "$N"   # <skills>: the folder holding this skill's folder
+# The body lines the checks need, numbered; a line naming a key, secret, token or password is not shown
+gh pr view --json body --jq .body | awk '
+  /^## / { s = ($0 ~ /^## (What changed|How I verified it|Risk)/) }
+  s || /^(AI-assisted|Agent|Prompted-by|Size( exception)?):/ {
+    if (tolower($0) ~ /key|secret|token|password|ghp_|sk_live|akia|-----begin/) print NR ": (names a key, secret, token or password; not shown)"
+    else print NR ": " $0 }'
 ```
 
-Read the whole diff, not the stat. `check-pr-body.sh` runs CI's "PR body is complete" rules on the body (app repos detected from `standard.yml`); its failures and warnings feed check 7.
+Read the whole diff, not the stat. Don't print the whole body, and don't save it to a file: it may hold a pasted secret, and `${TMPDIR:-/tmp}/pr-body.md` is the author's own draft. A line marked "not shown": never print it; ask the author whether it holds a real value, and if it does, follow **paperplane-secret-incidents**. `check-pr-body.sh` runs CI's "PR body is complete" rules on the body (app repos detected from `standard.yml`); its failures and warnings feed check 7. Standard v2 repo: there is a `.paperplane.yml` at the repo root.
 
 ## 2. The seven checks
 
@@ -38,11 +44,11 @@ Give each one **PASS**, **FAIL** or **ASK** (only the author can answer), with t
 
 1. **One purpose.** Every changed file serves the PR title. FAIL for file moves or renames, a restyle (colour, variant, hierarchy) inside a fix, a dependency bump, or an edit to `AGENTS.md`, `CLAUDE.md` or another rule file. Name the files that belong in their own PR; a rule change goes to the lead first.
 2. **Not already in flight.** `gh pr list --state open --search "<two or three words of the task>"`, and the same search for each new helper, component or hook name the diff adds. FAIL when another open PR does the same task or adds the same helper; name it.
-3. **Base and stack.** PASS when the base is `develop`. A stacked PR (another feature branch as base) is ASK: it gets no CI, so the body must say so and say what was run locally.
+3. **Base and stack.** PASS when the base is `develop`. A hotfix PR (head `hotfix/*`, base `main`) is PASS: say it follows **paperplane-releasing**, not this audit's develop flow. A stacked PR (another feature branch as base) is ASK: it gets no CI, so the body must say so and say what was run locally. A release or merge-back PR (head `develop`, `uat`, `main` or `chore/merge-back-*`) is not a feature PR: stop and point to **paperplane-releasing**. Any other base (`uat` or `main` from a feature, fix or chore branch, an old branch) is FAIL: retarget to `develop`.
 4. **UI text.** In every added line a user can read: no emoji and no symbol used as an icon (`★ ♡ ♥ • ✓ →`). Swapping one symbol for another is still FAIL. Every new string key exists in every locale file of the repo, with the same placeholders.
 5. **The whole class.** When the title or body says "all", "every", "the whole feature" or names a flow, grep for the siblings (same component, prop, icon name, label key, field) and list each as changed or left. FAIL when one is left and the body does not say it is on purpose.
 6. **Shared components.** When the diff touches a shared primitive (anything under a shared `ui` or `components` folder used by more than one feature): the new behaviour is opt-in (a prop with the old default), and the body names the other call sites that were checked. List the call sites you found. FAIL when a default changes for every caller.
-7. **Body matches the diff, and the device lines are finished.** Counts, file names and claims in the body agree with the diff. App repo: `- iOS:` and `- Android:` each name a device and a result, or say `not a mobile change`; a line that starts with pending, todo, TBD, not verified or not tested is FAIL (guide §4: "pending" means the PR is still a draft; CI on the guide's `develop` fails it, while a repo pinned to an older `standard-checks.yml` tag may not yet, so do not count on CI), and a mobile or UI change with no screenshot or recording per platform is FAIL. You cannot run a device: ASK the author what they saw, and never fill those lines yourself.
+7. **Body matches the diff, and the device lines are finished.** Counts, file names and claims in the body agree with the diff. App repo: `- iOS:` and `- Android:` each name a device and a result, or say `not a mobile change`; a line that starts with pending, todo, TBD, not verified or not tested is FAIL (guide §4: "pending" means the PR is still a draft; CI on the guide's `develop` fails it, while a repo pinned to an older `standard-checks.yml` tag may not yet, so do not count on CI), and a mobile or UI change with no screenshot or recording per platform is FAIL. You cannot run a device: ASK the author what they saw, and never fill those lines yourself. Standard v2 repo (guide §4, "From standard v2"): with `AI-assisted: yes`, FAIL when the `Agent:` or `Prompted-by: @<login>` line is missing, or the body cites no command the agent ran with its output; on any PR, FAIL when the diff is over 400 changed lines (lockfiles and generated files excluded) and the body has no `Size exception: <reason>`, and ASK while a code owner has not added the label.
 
 ## 3. Report
 

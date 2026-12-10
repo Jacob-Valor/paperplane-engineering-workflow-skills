@@ -36,3 +36,6 @@ All requests come from a developer working in the `paperplanehq` GitHub org.
 30. Drop the unused legacy_tip column from the bookings table.
 31. Where should the code that calls the SMS vendor go in qooqoo-backend?
 32. Write the ARCHITECTURE.md for sanaam-app.
+33. Fix this bug and open a PR.
+34. We leaked a Stripe key in a commit last week.
+35. Add a payments module with a refund endpoint to qooqoo-backend.

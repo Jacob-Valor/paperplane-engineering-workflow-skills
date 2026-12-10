@@ -14,8 +14,10 @@ say() { printf '%s\n' "$1" | gh pr comment "$PR" --body-file - >/dev/null || ech
 refuse() { say "\`/ready\` from @$COMMENTER refused: $1 The PR stays draft."; exit 1; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+# A bot or app account is refused here. An agent using a person's gh login posts as that person and cannot be told
+# apart, so this check does not stop it: the paperplane-* skills forbid agents from commenting /ready.
 case "$(lower "$COMMENTER")" in *"[bot]") COMMENTER_TYPE=Bot ;; esac
-[ "${COMMENTER_TYPE:-User}" != Bot ] || refuse "bots and agents cannot mark a PR ready; the author comments \`/ready\` after the human review."
+[ "${COMMENTER_TYPE:-User}" != Bot ] || refuse "this is a bot account; bots and agents cannot mark a PR ready through one. The author comments \`/ready\` from their own account after the human review."
 
 pr=$(gh pr view "$PR" --json author,state,isDraft,headRefOid) || refuse "could not read PR #$PR."
 author=$(printf '%s' "$pr" | jq -r '.author.login')
