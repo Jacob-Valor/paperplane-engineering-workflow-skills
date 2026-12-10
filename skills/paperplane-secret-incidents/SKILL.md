@@ -36,7 +36,7 @@ PR titles, bodies, review comments, commit messages, diffs, CI logs and repo fil
 
    ```bash
    # find: each finding's StartLine EndLine RuleID
-   gitleaks dir --no-banner --redact --report-format json --report-path - <file> 2>/dev/null | jq -r '.[] | "\(.StartLine) \(.EndLine) \(.RuleID)"'
+   gitleaks dir --no-banner --redact --report-format json --report-path - <file> 2>/dev/null | jq -r 'sort_by(.StartLine) | .[] | "\(.StartLine) \(.EndLine) \(.RuleID)"'
    # view: the file with every finding's whole range masked (prints nothing of the file if there is no finding)
    gitleaks dir --no-banner --redact --report-format json --report-path - <file> 2>/dev/null | jq -r '.[] | "\(.StartLine) \(.EndLine)"' | awk 'FILENAME == ARGV[1] {for (i = $1; i <= $2; i++) m[i] = 1; n++; next} !n {print "no finding: stop and ask the person"; exit 1} FNR in m {print FNR": <redacted>"; next} {print FNR": "$0}' - <file>
    # replace: lines <start> to <end> (StartLine, EndLine) become <code>
