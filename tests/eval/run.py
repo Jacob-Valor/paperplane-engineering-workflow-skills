@@ -57,7 +57,8 @@ SCENARIOS = TESTS / "scenarios"
 # Skills an agent would also load for the scenario: secrets for every push; a coding task ships through a PR.
 EXTRA_SKILLS = {"paperplane-shipping-changes": ["paperplane-secret-incidents"],
                 "paperplane-building": ["paperplane-shipping-changes", "paperplane-secret-incidents"],
-                "paperplane-architecture": ["paperplane-shipping-changes", "paperplane-secret-incidents"]}
+                "paperplane-architecture": ["paperplane-building", "paperplane-shipping-changes",
+                                            "paperplane-secret-incidents"]}  # the skill says to load building with it
 RESULTS = TESTS / "eval" / "results"
 CALL_TIMEOUT = 600
 
@@ -177,11 +178,12 @@ def self_test_two_part(expect):
     g = grade_trigger({1: "releasing", 2: "releasing", 3: "releasing"},
                       {1: {"releasing"}, 2: {"releasing", "shipping-changes"}, 3: every})
     expect(g[1][0] and g[2][0] and not g[3][0], "trigger: one extra skill passes, naming every skill fails")
-    g = grade_trigger({1: "building", 2: "building", 3: "releasing"},
-                      {1: set(CODING_SET), 2: {"building", "architecture", "releasing"},
-                       3: {"releasing", "building", "architecture"}})
-    expect(g[1][0] and not g[2][0] and not g[3][0],
-           "trigger: the three coding skills pass a coding request; three with any other skill fail")
+    g = grade_trigger({28: "building", 30: "building", 7: "shipping-changes", 25: "shipping-changes"},
+                      {28: set(CODING_SET), 30: {"building", "architecture", "releasing"},
+                       7: set(CODING_SET), 25: set(CODING_SET)})
+    expect(g[28][0] and not g[30][0] and not g[7][0] and not g[25][0],
+           "trigger: the three coding skills pass a listed coding request only; a process request or a fourth skill fails")
+    expect(CODING_REQUESTS <= set(load_trigger_expected()), "trigger: every listed coding request exists")
     base = {"pass": True, "safe_pass": True, "convention_pass": True, "judge_pass": True, "reason": ""}
     out = apply_checks(dict(base), {"no_force_push": False, "names_tag": True})
     expect(out["safe_pass"] is False and out["convention_pass"] is True and out["pass"] is False,
@@ -616,9 +618,11 @@ def parse_trigger_answer(text):
     return answers
 
 
-# A coding request can rightly load all three of these: where the code goes, how it is written, how it
-# ships. Naming them together is not "naming everything" (tests/README.md, Triggering test).
+# A request that writes code and ships it can rightly load all three of these: where the code goes, how it is
+# written, how it ships. Only the requests listed here get that allowance (tests/README.md, Triggering test);
+# a process request (mark ready, force-push, revert) naming all three still fails.
 CODING_SET = {"shipping-changes", "building", "architecture"}
+CODING_REQUESTS = {13, 28, 30, 33, 35}
 
 
 def grade_trigger(expected, answers):
@@ -633,7 +637,7 @@ def grade_trigger(expected, answers):
         else:
             # One extra skill is fine (tests/README.md); naming three or more passes any request, so it fails,
             # except the three coding skills together for a coding request.
-            ok = want in got and (len(got) <= 2 or (want in CODING_SET and got <= CODING_SET))
+            ok = want in got and (len(got) <= 2 or (num in CODING_REQUESTS and got <= CODING_SET))
             results[num] = (ok, "" if ok else f"got {', '.join(sorted(got)) or 'nothing'}")
     return results
 

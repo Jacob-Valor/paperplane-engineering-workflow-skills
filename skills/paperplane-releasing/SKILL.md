@@ -80,14 +80,23 @@ git switch main && git pull && git tag <tag from next-tag.sh> && git push origin
 
 Approval: if the CTO prompted you to write the PR, the other code owner approves (guide §4, §7 make no release exception); the CTO then merges and tags. Until a unit has a second approver, "the CTO is the only approver and the CTO's own PRs merge with `--admin`; CI and the AI comment are the gate" (guide §4): write `gh pr merge <N> --merge --admin`. The AI review runs only on PRs into `develop` (guide §4a), so on a release or hotfix PR the gate is CI.
 
-**Rollback** means deploying the `prod-*` tag before the bad one: `bash <skill>/scripts/next-tag.sh --previous --before <bad tag>`. `--previous` alone prints the newest tag, which is the live one only if nothing was rolled back since: use it for a release PR's `Rollback:` line after confirming with the person you work for that no rollback happened, never once the bad tag exists. Never revert by force-pushing `main`. The guide has no rollback procedure; the steps below are the minimal safe option, the CTO runs them, you write them out.
-
-In a `unit-deploy` repo, pushing an existing tag again starts nothing (`deploy.yml` runs on a pushed `prod-*` tag and has no manual trigger). The CTO re-runs that tag's deploy run:
+**Rollback** means deploying again the `prod-*` tag that was live before the bad one. `bash <skill>/scripts/next-tag.sh --previous --before <bad tag>` proposes it, but by name only: after an earlier rollback it can name a release that was itself rolled back. The CTO confirms the target against the deploy history: the tag on the line just below the bad tag's run in this list of successful prod deploys, newest first by `startedAt` (which a re-run moves up):
 
 ```bash
-gh run list --workflow deploy.yml --branch <previous tag> --event push --limit 5 --json databaseId,conclusion,createdAt
-gh run rerun <databaseId of its successful run>   # rebuilds and redeploys <previous tag>; then gh run watch
+gh run list --workflow deploy.yml --event push --status success --limit 50 --json databaseId,headBranch,startedAt,attempt \
+  --jq '[.[] | select(.headBranch | startswith("prod-"))] | sort_by(.startedAt) | reverse | .[] | [.startedAt, .headBranch, .databaseId, .attempt] | @tsv'
 ```
+
+If it disagrees with `next-tag.sh`, the deploy history wins. `--previous` alone prints the newest tag, which is the live one only if nothing was rolled back since: use it for a release PR's `Rollback:` line after confirming with the person you work for that no rollback happened, never once the bad tag exists. Never revert by force-pushing `main`. The guide has no rollback procedure; the steps below are the minimal option, not yet tried live: the CTO decides and runs them, you write them out.
+
+In a `unit-deploy` repo, pushing an existing tag again starts nothing (`deploy.yml` runs on a pushed `prod-*` tag and has no manual trigger). The CTO re-runs **only the `deploy / deploy` job** of that tag's successful run, never the whole run: `gh run rerun <run id>` also re-runs `deploy / build`, which rebuilds and overwrites the image tag and re-scans it with today's Trivy database (with `scan: block` a new CVE fails the rollback mid-incident). A job re-run reuses the build's outputs, so the image deployed is the one already in the registry.
+
+```bash
+gh run view <databaseId of the target's run> --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion] | @tsv'
+gh run rerun --job <databaseId of the "deploy / deploy" job>   # redeploys <previous tag>'s image; then gh run watch <run id>
+```
+
+If the bad release ran a migration (`migrate-job` in `deploy.yml`), the CTO first checks that the older release works with the newer schema: the job re-run applies the older release's migration Job again, and rolling the code back does not roll the schema back. Not compatible: no rollback, fix forward.
 
 GitHub re-runs a run only within 30 days of it. Older, or no run found: no rollback; the fix goes forward as a hotfix (below), a `revert` of the bad change if the fix takes longer. Other repos: deploy that tag the way the repo deploys. Either way the fix still goes forward as a hotfix: `main` still holds the bad commit, and the next release would ship it again.
 

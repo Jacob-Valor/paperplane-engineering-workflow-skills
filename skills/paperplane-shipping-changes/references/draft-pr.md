@@ -7,7 +7,7 @@ Workflow step 5. Run from the repo root.
 - **0**: safe to push. Push.
 - **1**: blocked. Don't push. Fix what it printed (a second lockfile, a `.env`, build output, conflict markers, a protected branch). A secret → **paperplane-secret-incidents**; never repeat the value.
 - **2**: not runnable here (not a git repo, no base branch, unknown commit). Fix that and run it again; don't push unchecked.
-- **3**: `gitleaks` is not installed. The script printed, as `file:line`, each line any pushed commit adds that names a key, secret, token or password, never the value; a line a later commit removed still counts, because it is in the pushed history. Stop and ask the user to install `gitleaks` and rerun, or go through each hit with the user before pushing. Never open or print those lines yourself.
+- **3**: `gitleaks` is not installed. The script printed each added line that names a key, secret, token or password, never the value: `file:line` for a line in the branch's net diff (the file as it is now), `<sha> file:line` for a line a pushed commit added (a merge commit's conflict resolution included) that is not in the net diff, e.g. because a later commit removed it; it still counts, because it is in the pushed history. The user finds a `<sha>` hit with `git show <sha>` themselves. Stop and ask the user to install `gitleaks` and rerun, or go through each hit with the user. Never open or print those lines yourself. After the review the git hook still blocks the push: the person installs `gitleaks`, or pushes themselves with `PAPERPLANE_ALLOW_NO_GITLEAKS=1 git push`. You never set `PAPERPLANE_ALLOW_NO_GITLEAKS` (the agent guard blocks it).
 
 ## The first draft body
 

@@ -109,7 +109,7 @@ Only when the CTO asks for the `/ready` command, merge-back drafts or a merge qu
 
 ## Done when
 
-The setup PR, once ready, shows `standard / checks` green in `gh pr checks`, and `standard / AI review (advisory)` has run (it never blocks and skips drafts). The step 1 audit has no FAIL (exit 0), and your hand-over names each WARN left (rebase merge or auto-merge as the CTO set them, a single code owner) and who decides it. A v2 repo: `standard / conformance` (and the §5 checker) lists every remaining FAIL, and your hand-over names who owns each.
+The setup PR, once ready, shows `standard / checks` green in `gh pr checks`, and `standard / AI review (advisory)` has run (it never blocks and skips drafts). The step 1 audit, rerun, exits 0, and the only WARNs left are the CTO's choices: `allow_rebase_merge` or `allow_auto_merge` as the CTO set them, and `codeowners` with a single code owner. Your hand-over names each one and that the CTO decides it. Every other WARN is fixed first (an outdated guard or PR-automation copy, a missing `.omp` guard, `AGENTS.md` without the skills section); a WARN that says "cannot read", "cannot list" or "hidden from this token" means the audit could not check it: rerun with a token that can read it (push or admin access) before you call it done. "cannot compare" means this skills install is incomplete: reinstall the skills and rerun. A v2 repo: `standard / conformance` (and the §5 checker) lists every remaining FAIL, and your hand-over names who owns each.
 
 ## Common mistakes
 

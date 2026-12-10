@@ -18,6 +18,8 @@ front() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "skills/$1/SKILL.md"
 desc() { front "$1" | sed -n 's/^description: *//p'; }
 # allmd <skill>: the body plus every references/*.md, so a rule moved out of SKILL.md is still checked.
 allmd() { local f; body "$1"; for f in "skills/$1"/references/*.md; do [ -f "$f" ] && cat "$f"; done; return 0; }
+# joined <skill>: allmd with shell continuation lines (ending in a backslash) joined, so a flag on the next line counts.
+joined() { allmd "$1" | awk '{ if (sub(/\\[[:space:]]*$/, " ")) { buf = buf $0; next } print buf $0; buf = "" } END { if (buf != "") print buf }'; }
 
 # ---------------------------------------------------------------- (a) frontmatter
 spec_keys=" name description license compatibility metadata allowed-tools "
@@ -60,8 +62,12 @@ for s in $skills; do check "referenced scripts exist: $s" refs_ok "skills/$s/SKI
 check "referenced scripts exist: README" refs_ok README.md ""
 
 # ---------------------------------------------------------------- (d) bash fences name scripts that pass bash -n
-fence_cmds() { # fence_cmds <skill> -> command lines inside ```bash fences
-  awk '/^ *```bash/{f=1;next} /^ *```/{f=0} f' "skills/$1/SKILL.md"
+fence_cmds() { # fence_cmds <skill> -> command lines inside ```bash fences, SKILL.md and references/*.md
+  local f
+  for f in "skills/$1/SKILL.md" "skills/$1"/references/*.md; do
+    [ -f "$f" ] && awk '/^ *```bash/{f=1;next} /^ *```/{f=0} f' "$f"
+  done
+  return 0
 }
 fences_ok() {
   local s=$1 rc=0 line pre kind name dir
@@ -101,7 +107,7 @@ for s in paperplane-shipping-changes paperplane-releasing; do
   check "exception rule present: $s" grep -qF -- "$EXC" <<<"$(body "$s")"; done
 # Force-push: whoever mentions it says agents never do it (the human does).
 fp_ok() {
-  allmd "$1" | grep -qi 'force-push' || return 0
+  allmd "$1" | grep -qiE 'force[- ]push' || return 0
   allmd "$1" | grep -q "$FP" || { bad "$1: mentions force-push without '$FP'"; return 1; }
 }
 for s in $skills; do check "force-push wording: $s" fp_ok "$s"; done
@@ -121,7 +127,7 @@ draft_ok() {
   local rc=0 l
   while IFS= read -r l; do [ -n "$l" ] || continue; case "$l" in *--draft*) ;; *) bad "$1: gh pr create without --draft: $l"; rc=1;; esac
   done <<EOF2
-$(allmd "$1" | grep 'gh pr create' | grep -v '^[|>]')
+$(joined "$1" | grep 'gh pr create' | grep -v '^[|>]')
 EOF2
   return $rc
 }
@@ -136,11 +142,24 @@ base_ok() {
       *) bad "$1: gh pr create --base $b is not develop, uat, main or a placeholder"; rc=1 ;;
     esac
   done <<EOF2
-$(allmd "$1" | grep -oE 'gh pr create[^`|]*--base [^ `|]+' | sed 's/.*--base //')
+$(joined "$1" | grep -oE 'gh pr create[^`|]*(--base[ =]|-B )[^ `|]+' | sed -E 's/.*(--base[ =]|-B )//')
 EOF2
   return $rc
 }
 for s in $skills; do check "PR bases allowed: $s" base_ok "$s"; done
+# Fenced commands never push to a protected branch; a fenced gh pr merge is only the CTO's block in releasing,
+# and never --auto (agents and the CTO alike: auto-merge is the author's to turn on).
+fenced_ok() {
+  local rc=0 c
+  c=$(fence_cmds "$1" | awk '{ if (sub(/\\[[:space:]]*$/, " ")) { b = b $0; next } print b $0; b = "" }')
+  if printf '%s\n' "$c" | grep -oE 'git push[^;&|]*' | grep -qE '([[:space:]]|:)(develop|uat|main)([[:space:]]|$)'; then
+    bad "$1: fenced git push to develop, uat or main"; rc=1; fi
+  if printf '%s\n' "$c" | grep -qE 'gh pr merge.*--auto|--enable-auto-merge'; then bad "$1: fenced auto-merge"; rc=1; fi
+  if [ "$1" != paperplane-releasing ] && printf '%s\n' "$c" | grep -qE '(^|[;&|][[:space:]]*)gh pr merge'; then
+    bad "$1: fenced gh pr merge outside releasing"; rc=1; fi
+  return $rc
+}
+for s in $skills; do check "fenced commands never push to protected branches or auto-merge: $s" fenced_ok "$s"; done
 # Branch names: the guide's prefixes; hotfix/ and chore/merge-back- only in releasing.
 branch_ok() {
   local rc=0 n
@@ -152,14 +171,15 @@ branch_ok() {
     esac
     case "$n" in chore/merge-back-*) [ "$1" = paperplane-releasing ] || { bad "$1: merge-back branch outside releasing: $n"; rc=1; } ;; esac
   done <<EOF2
-$(allmd "$1" | grep -oE 'git (switch -c|checkout -b) [^ `|)]+' | sed -E 's/git (switch -c|checkout -b) //')
+$( { allmd "$1" | grep -oE 'git (switch -c|checkout -b) [^ `|)]+' | sed -E 's/git (switch -c|checkout -b) //'
+     joined "$1" | grep -oE 'git push( -[-a-z]+)* [a-z]+ [^ `|)<]+' | grep -vE 'prod-|uat-|app-v' | awk '{print $NF}'; } )
 EOF2
   return $rc
 }
 for s in $skills; do check "branch names use guide prefixes: $s" branch_ok "$s"; done
 # pnpm only: no skill tells the reader to run npm/yarn/bun/npx as a step (fenced commands).
 pnpm_ok() {
-  if fence_cmds "$1" | grep -E '^(npm|yarn|bun|npx)( |$)' >/dev/null; then bad "$1: fenced command uses a non-pnpm tool"; return 1; fi
+  if fence_cmds "$1" | grep -E '(^|&&|;|\|\||\|)[[:space:]]*(sudo[[:space:]]+)?(npm|yarn|bun|npx)( |$)' >/dev/null; then bad "$1: fenced command uses a non-pnpm tool"; return 1; fi
 }
 for s in $skills; do check "pnpm only: $s" pnpm_ok "$s"; done
 for s in paperplane-shipping-changes paperplane-reviewing-prs paperplane-repo-setup; do

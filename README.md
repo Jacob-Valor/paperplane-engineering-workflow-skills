@@ -46,7 +46,7 @@ skills/<name>/SKILL.md                    the skill (frontmatter + instructions)
 skills/<name>/scripts/*.sh                checks the skill runs with `bash`
 skills/<name>/references/*.md             detail the agent reads only when SKILL.md points there (v2 conformance, PR automation, conflicts, stacks, sign-in)
   shipping-changes/scripts/pre-push.sh    branch, lockfiles, .env, build output, conflict markers, gitleaks before a push
-  shipping-changes/scripts/secret-lines.sh  file:line of added lines naming a key or password, never the value (no gitleaks)
+  shipping-changes/scripts/secret-lines.sh  file:line (or <sha> file:line for a commit) of added lines naming a key or password, never the value (no gitleaks)
   shipping-changes/scripts/check-pr-body.sh  the CI "PR body is complete" step, locally
   shipping-changes/scripts/resolve-conflicts.sh  merge conflicts on your PR: draft, merge, lockfiles; --check before you commit
   reviewing-prs/scripts/gather.sh         everything a reviewer needs for one PR
@@ -108,8 +108,9 @@ Other agents (Codex, Cursor) get only the git pre-push hook and the server-side 
 The guard is best-effort for a cooperative agent, not a sandbox. It reads the Bash command and the small
 scripts it runs. It refuses a literal protected branch in a push target, but an unreadable `$VAR` or
 `$(...)` target is allowed unless you are on develop, uat or main (blocking every variable blocked normal
-work). It does not see other tools
-(Edit and Write), remote shells, shell aliases or functions, or code assembled at run time; the header of
+work). For Edit and Write it only guards its own files and settings, not the code being edited; it does
+not see other tools (MCP tools, an IDE), remote shells, shell aliases or functions, or code assembled at
+run time; the header of
 `claude-guard.sh` lists what still gets through. Branch protection and required reviews on the server are
 the real control.
 

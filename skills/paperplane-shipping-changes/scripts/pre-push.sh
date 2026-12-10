@@ -102,8 +102,15 @@ if command -v gitleaks >/dev/null 2>&1; then
   fi
 else
   if [ "$fail" -eq 0 ]; then
-    # Every pushed commit, not the net diff: a secret added and removed again is still in the pushed history.
-    hits=$(git log -p --no-color -U0 --format= "$base..$head" | bash "$(dirname "$0")/secret-lines.sh" | sort -u)
+    # The net diff (as file:line) and every pushed commit (as <sha> file:line): a secret added and removed again is
+    # still in the pushed history, and --cc shows the lines a merge commit adds itself (a conflict resolution).
+    # A commit's hit that the net diff already lists at the same file:line is printed once.
+    sl="$(dirname "$0")/secret-lines.sh"
+    net=$(git diff --no-color -U0 "$base...$head" | bash "$sl" | sort -u)
+    per=$(git log -p --cc --no-color -U0 --format='commit %h' "$base..$head" | bash "$sl" | sort -u)
+    hits=$({ printf '%s\n' "$net" | sed 's/^/N /'; printf '%s\n' "$per" | sed 's/^/C /'; } | awk '
+      /^N ./ { seen[substr($0, 3)] = 1; print substr($0, 3); next }
+      /^C ./ { r = substr($0, 3); fl = substr(r, index(r, " ") + 1); if (!(fl in seen)) print r }')
     echo "gitleaks not installed; added lines that name a key, secret, token or password (file:line only, never print them):"
     printf '%s\n' "${hits:-(none)}" | sed 's/^/  /'
     echo "check each hit with the user before pushing, or install gitleaks (brew install gitleaks) and run this again"

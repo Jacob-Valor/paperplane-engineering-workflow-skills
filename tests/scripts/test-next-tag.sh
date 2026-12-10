@@ -78,6 +78,11 @@ else pass=$((pass+3)); echo "ok   release TZ: skipped, midnight passed"; fi
 rm -f "$out.east"
 expect "release TZ: unknown zone is a usage error" 2 env PAPERPLANE_RELEASE_TZ=Mars/Olympus bash "$S/next-tag.sh" --no-fetch
 expect "release TZ: path tricks are a usage error" 2 env PAPERPLANE_RELEASE_TZ=../zoneinfo/UTC bash "$S/next-tag.sh" --no-fetch
+# /usr/share/zoneinfo/Asia is a directory: date would fall back to UTC without a word.
+expect "release TZ: a zone directory (Asia) is a usage error" 2 env PAPERPLANE_RELEASE_TZ=Asia bash "$S/next-tag.sh" --no-fetch
+expect "release TZ: a zone directory with a slash (America/) is a usage error" 2 env PAPERPLANE_RELEASE_TZ=America/ bash "$S/next-tag.sh" --no-fetch
+expect "release TZ: Asia/Vientiane accepted" 0 env PAPERPLANE_RELEASE_TZ=Asia/Vientiane bash "$S/next-tag.sh" --no-fetch
+same   "release TZ: Asia/Vientiane's day" "$out" "prod-$(TZ=Asia/Vientiane date +%Y.%m.%d)"
 expect "release TZ: --date wins over the zone" 0 env PAPERPLANE_RELEASE_TZ=Mars/Olympus bash "$S/next-tag.sh" --no-fetch --date 2026-10-20
 same   "release TZ: --date name" "$out" "prod-2026.10.20"
 
@@ -118,6 +123,29 @@ same   "--previous versionsort.suffix: name" "$out" "prod-2026.12.01.10"
 expect "--previous --before .2 ignores versionsort.suffix" 0 nt --previous --before prod-2026.12.01.2
 same   "--previous --before .2 versionsort.suffix: the base tag" "$out" "prod-2026.12.01"
 git config --unset versionsort.suffix
+# Impossible dates are not releases: ignored, never ranked newest.
+ltag "2026-12-02T10:00:00" prod-2026.13.40
+ltag "2026-12-02T10:00:01" prod-2026.12.32
+ltag "2026-12-02T10:00:02" prod-2026.00.15
+ltag "2026-12-02T10:00:03" prod-2026.12.00
+expect "--previous ignores impossible dates" 0 nt --previous
+same   "--previous impossible dates: name" "$out" "prod-2026.12.01.10"
+expect "--before an impossible-date tag is a usage error" 2 nt --previous --before prod-2026.13.40
+# A bare day and its .1: bare < .1 < .2.
+ltag "2026-12-03T10:00:00" prod-2026.12.03.1
+ltag "2026-12-03T10:00:01" prod-2026.12.03
+expect "--previous: .1 over the bare day" 0 nt --previous
+same   "--previous .1 over bare: name" "$out" "prod-2026.12.03.1"
+expect "--previous --before .1: the bare day" 0 nt --previous --before prod-2026.12.03.1
+same   "--previous --before .1: name" "$out" "prod-2026.12.03"
+ltag "2026-12-03T10:00:02" prod-2026.12.03.2
+expect "--previous --before .2: .1" 0 nt --previous --before prod-2026.12.03.2
+same   "--previous --before .2: name" "$out" "prod-2026.12.03.1"
+git tag prod-2026.12.03.0; git tag prod-2026.12.03.02
+expect "--previous ignores .0 and zero-padded suffixes" 0 nt --previous
+same   "--previous .0/.02 ignored: name" "$out" "prod-2026.12.03.2"
+expect "--previous --before the bare day: the day before" 0 nt --previous --before prod-2026.12.03
+same   "--previous --before bare: name" "$out" "prod-2026.12.01.10"
 expect "--before an unknown tag is a usage error" 2 nt --previous --before prod-2026.01.01
 expect "--before without --previous is a usage error" 2 nt --before prod-2026.10.10
 
@@ -143,6 +171,7 @@ expect "usage: --date with an empty value" 2 nt --date ""
 expect "usage: --prefix without a value" 2 nt --prefix
 expect "usage: unknown flag" 2 nt --push
 expect "help" 0 nt --help
+same   "help: ends with the exit codes" <(tail -1 "$out") "#             repo, or fetch failed"
 cd "$work" || exit 1
 expect "not a git repo" 2 nt
 
