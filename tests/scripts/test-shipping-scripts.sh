@@ -109,10 +109,41 @@ git switch -qc fix/nogl-removed
 printf 'ok\nconst token = "pp_VALUE_5d2e"\n' > r.ts; git add r.ts; git commit -qm "add r"
 printf 'ok\n' > r.ts; git commit -qam "remove the token again"
 expect "pre-push without gitleaks: a secret removed in a later commit is still listed" 3 env PATH="$nogl" bash "$S/pre-push.sh"
-grep -qx '  r.ts:2' /tmp/pp-test-out.$$ \
-  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: scans every pushed commit, not the net diff"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+grep -qx "  $(git rev-parse --short HEAD~1) r.ts:2" /tmp/pp-test-out.$$ \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: scans every pushed commit and names it (<sha> file:line)"; sed 's/^/     /' /tmp/pp-test-out.$$; }
 grep -q 'pp_VALUE' /tmp/pp-test-out.$$ && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: printed a removed value"; }
+git switch -q fix/nogl-hits
+expect "pre-push without gitleaks: hits in both the net diff and a commit" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+grep -qE '^  [0-9a-f]+ (s\.ts:2|a:3)$' /tmp/pp-test-out.$$ \
+  && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: a net-diff hit is listed once, not again with a sha"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+# A secret typed while resolving a conflict exists only in the merge commit: plain `git log -p` shows no diff for it.
 git switch -q fix/x
+git switch -qc fix/nogl-merge; printf 'one\nours\n' > c.txt; git add c.txt; git commit -qm "ours"
+git switch -qc tmp/theirs HEAD~1; printf 'one\ntheirs\n' > c.txt; git add c.txt; git commit -qm "theirs"
+git switch -q fix/nogl-merge; git -c rerere.enabled=false merge -q tmp/theirs >/dev/null 2>&1
+printf 'one\nconst apiKey = "FAKE_MERGE_VALUE_1234"\n' > c.txt; git add c.txt; git commit -qm "merge theirs" >/dev/null
+merge_sha=$(git rev-parse --short HEAD)
+expect "pre-push without gitleaks: a secret only in a conflict-resolution merge is listed" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+grep -qx '  c.txt:2' /tmp/pp-test-out.$$ \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: a merge-commit secret is listed as c.txt:2"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+grep -q 'FAKE_MERGE' /tmp/pp-test-out.$$ && { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: printed a merge-commit value"; }
+printf 'one\nfixed\n' > c.txt; git commit -qam "remove the key"
+expect "pre-push without gitleaks: a merge-commit secret removed later is still listed" 3 env PATH="$nogl" bash "$S/pre-push.sh"
+grep -qx "  $merge_sha c.txt:2" /tmp/pp-test-out.$$ \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: a removed merge-commit secret is listed as <merge sha> c.txt:2"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+[ "$(grep -c 'c\.txt:' /tmp/pp-test-out.$$)" -eq 1 ] \
+  || { fail=$((fail+1)); echo "FAIL pre-push without gitleaks: only the merge's own line is a hit in c.txt"; sed 's/^/     /' /tmp/pp-test-out.$$; }
+git branch -qD tmp/theirs
+git switch -q fix/x
+# Exit 3 docs: the hook still blocks after the review, only the person sets the override, and a <sha> hit is found with git show
+D="$here/skills/paperplane-shipping-changes"
+for f in "$D/SKILL.md" "$D/references/draft-pr.md"; do
+  if grep -E 'Exit 3|\*\*3\*\*' "$f" | grep -q 'pushes themselves with `PAPERPLANE_ALLOW_NO_GITLEAKS=1' \
+     && grep -E 'Exit 3|\*\*3\*\*' "$f" | grep -qiE 'you never set'; then pass=$((pass+1)); echo "ok   exit 3 docs: the person sets the override ($(basename "$f"))"
+  else fail=$((fail+1)); echo "FAIL exit 3 docs: say the person installs gitleaks or sets PAPERPLANE_ALLOW_NO_GITLEAKS=1, never the agent ($(basename "$f"))"; fi
+done
+grep '\*\*3\*\*' "$D/references/draft-pr.md" | grep -qF 'git show <sha>' && { pass=$((pass+1)); echo "ok   exit 3 docs: a <sha> hit is located with git show"; } \
+  || { fail=$((fail+1)); echo "FAIL exit 3 docs: say how to locate a <sha> hit"; }
 
 # check-pr-body.sh
 cat > good.md <<'EOF'

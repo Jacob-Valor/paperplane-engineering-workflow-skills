@@ -159,13 +159,15 @@ expect "audit: missing CODEOWNERS fails" 1 bash "$A" "$R"
 
 compliant
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed 's/, ready_for_review//')"
-expect "audit: missing ready_for_review is a WARN only" 0 bash "$A" "$R"
-says "audit: names the ready_for_review warning" '^WARN  standard-ready_for_review '
+expect "audit: missing ready_for_review fails (the file gets replaced)" 1 bash "$A" "$R"
+says "audit: names the ready_for_review failure" '^FAIL  standard-ready_for_review '
+says "audit: ready_for_review failure says to replace with the template" '^FAIL  standard-ready_for_review .*templates/standard.yml'
 
 compliant
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | grep -vE '^concurrency:|^  (group|cancel-in-progress):')"
-expect "audit: missing concurrency is a WARN only" 0 bash "$A" "$R"
-says "audit: names the concurrency warning" '^WARN  standard-concurrency '
+expect "audit: missing concurrency fails (the file gets replaced)" 1 bash "$A" "$R"
+says "audit: names the concurrency failure" '^FAIL  standard-concurrency '
+says "audit: concurrency failure says to replace with the template" '^FAIL  standard-concurrency .*templates/standard.yml'
 
 compliant
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed 's/@v1/@develop/')"
@@ -249,25 +251,25 @@ says "audit: big branch list finds develop" '^PASS  branch-develop '
 
 compliant
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed -e 's/, ready_for_review//' -e 's/^name: standard$/name: standard # ready_for_review/')"
-expect "audit: ready_for_review only in a comment is a WARN" 0 bash "$A" "$R"
-says "audit: comment does not satisfy ready_for_review" '^WARN  standard-ready_for_review '
+expect "audit: ready_for_review only in a comment fails" 1 bash "$A" "$R"
+says "audit: comment does not satisfy ready_for_review" '^FAIL  standard-ready_for_review '
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed -e 's/, ready_for_review//' -e 's/^    uses:/    if: github.event.action != '"'"'ready_for_review'"'"'\n    uses:/')"
-expect "audit: ready_for_review only in a job if: is a WARN" 0 bash "$A" "$R"
-says "audit: job if: does not satisfy ready_for_review" '^WARN  standard-ready_for_review '
+expect "audit: ready_for_review only in a job if: fails" 1 bash "$A" "$R"
+says "audit: job if: does not satisfy ready_for_review" '^FAIL  standard-ready_for_review '
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed -e 's/types: \[.*\]/types:\n      - opened\n      - ready_for_review/')"
 expect "audit: block-list types with ready_for_review" 0 bash "$A" "$R"
 says "audit: block-list types pass" '^PASS  standard-ready_for_review '
 
 compliant
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed -e 's/^concurrency:/# concurrency:/')"
-expect "audit: commented-out concurrency is a WARN" 0 bash "$A" "$R"
-says "audit: commented concurrency warns" '^WARN  standard-concurrency '
+expect "audit: commented-out concurrency fails" 1 bash "$A" "$R"
+says "audit: commented concurrency fails" '^FAIL  standard-concurrency '
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | grep -vE '^concurrency:|^  (group|cancel-in-progress):' | sed 's/^jobs:/jobs:\n  other:\n    concurrency:\n      group: x\n      cancel-in-progress: true/')"
-expect "audit: job-level concurrency is not the top-level one" 0 bash "$A" "$R"
-says "audit: job-level concurrency warns" '^WARN  standard-concurrency '
+expect "audit: job-level concurrency is not the top-level one (fails)" 1 bash "$A" "$R"
+says "audit: job-level concurrency fails" '^FAIL  standard-concurrency '
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed 's/cancel-in-progress: true/cancel-in-progress: false # true/')"
-expect "audit: cancel-in-progress false with true in a comment" 0 bash "$A" "$R"
-says "audit: cancel false warns" '^WARN  standard-concurrency '
+expect "audit: cancel-in-progress false with true in a comment fails" 1 bash "$A" "$R"
+says "audit: cancel false fails" '^FAIL  standard-concurrency '
 serve "repos/$R/contents/.github/workflows/standard.yml?ref=develop" "$(printf '%s\n' "$WF" | sed -e '/^concurrency:/,/cancel-in-progress/d' -e 's/^jobs:/concurrency: { group: g, cancel-in-progress: true }\njobs:/')"
 expect "audit: inline concurrency mapping passes" 0 bash "$A" "$R"
 says "audit: inline concurrency passes" '^PASS  standard-concurrency '

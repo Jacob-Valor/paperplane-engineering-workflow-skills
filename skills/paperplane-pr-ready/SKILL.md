@@ -28,11 +28,19 @@ git diff "origin/$BASE...HEAD"
 gh pr view --json number,title,isDraft,baseRefName,headRefName,labels,files
 N=$(gh pr view --json number --jq .number)
 bash <skills>/paperplane-shipping-changes/scripts/check-pr-body.sh --pr "$N"   # <skills>: the folder holding this skill's folder
-# The body lines the checks need, numbered; a line naming a key, secret, token or password is not shown
+# The body lines the checks need, numbered; a line that looks like it holds a key, secret, token or password is not shown
 gh pr view --json body --jq .body | awk '
+  function valued(l,  t, v) { # a known secret prefix, or key/secret/token/password[_name] = or : then 8+ characters
+    if (l ~ /ghp_|github_pat_|sk_live_|sk_test_|AKIA[0-9A-Z]|xox[abp]-|-----BEGIN/) return 1
+    t = tolower(l)
+    while (match(t, /(key|secret|token|password)[a-z0-9_-]*[ \t]*[:=][ \t]*[^ \t]+/)) {
+      v = substr(t, RSTART, RLENGTH); sub(/^[^:=]*[:=][ \t]*/, "", v)
+      if (length(v) >= 8) return 1
+      t = substr(t, RSTART + RLENGTH) }
+    return 0 }
   /^## / { s = ($0 ~ /^## (What changed|How I verified it|Risk)/) }
   s || /^(AI-assisted|Agent|Prompted-by|Size( exception)?):/ {
-    if (tolower($0) ~ /key|secret|token|password|ghp_|sk_live|akia|-----begin/) print NR ": (names a key, secret, token or password; not shown)"
+    if (valued($0)) print NR ": (may hold a key, secret, token or password; not shown)"
     else print NR ": " $0 }'
 ```
 

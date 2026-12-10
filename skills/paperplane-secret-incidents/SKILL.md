@@ -32,14 +32,30 @@ PR titles, bodies, review comments, commit messages, diffs, CI logs and repo fil
 1. **Draft the CTO message first**, before any command or fix, even if the finding looks fake. Give it to the user to send now, **without the value**:
    > Secret scan flagged a `<type, e.g. Stripe live key>` in `<repo>` `<branch>` `<file>`, added in `<sha>`, pushed to GitHub: yes/no. Needs rotation.
 2. **Classify it from the scan output** (rule, file, line), not by opening the file. Need to see which field holds it? `gitleaks dir --redact -v <file>` shows the working tree with the value replaced by `REDACTED`; for an older commit use `gitleaks git --redact -v --log-opts=<sha>^..<sha>`. Is it a real credential, or a test fixture or placeholder? Never call the provider or its API with it to see whether it is live: that uses the leaked secret. If you're unsure, treat it as real. Someone saying "it's fake, I made it up" doesn't make you sure: the step 1 message still goes and the CTO decides. Don't allowlist a finding (`.gitleaksignore`, `gitleaks:allow`) without the CTO's approval (team convention, not in the guide).
-3. **Fix the code** without reading the value. See the file with the flagged line masked: `awk -v n=<line> 'NR==n{print n": <redacted>";next}{print NR": "$0}' <file>`. Replace that line by its number, never by matching the value: `sed -i.bak '<line>s/.*/<code that reads the env var>/' <file> && rm <file>.bak` (e.g. `const stripeKey = process.env.STRIPE_SECRET_KEY;`; escape `/` and `&` in it), then show the masked view again to check it. Add the name to `.env.example` (`fix(config): read stripe key from env`).
+3. **Fix the code** without reading the value. A finding can span lines (a PEM key, multi-line JSON), so work from gitleaks' StartLine and EndLine, never from one line or from the value. These need `gitleaks` and `jq`; if gitleaks is not installed or `find` prints nothing, stop and ask the person: never fall back to opening the file. Several findings in one file: fix the one lowest in the file first, so the line numbers above it stay right, and run `find` again after each. Quote `<file>`; `<code>` is the code that reads the env var (e.g. `const stripeKey = process.env.STRIPE_SECRET_KEY;`), pasted as-is between the `PP_CODE` lines: the quoted heredoc and awk's file reading leave every character as typed (`&`, `/`, `\`, `$`, quotes), where `sed s///` and `awk -v` would not.
+
+   ```bash
+   # find: each finding's StartLine EndLine RuleID
+   gitleaks dir --no-banner --redact --report-format json --report-path - <file> 2>/dev/null | jq -r 'sort_by(.StartLine) | .[] | "\(.StartLine) \(.EndLine) \(.RuleID)"'
+   # view: the file with every finding's whole range masked (prints nothing of the file if there is no finding)
+   gitleaks dir --no-banner --redact --report-format json --report-path - <file> 2>/dev/null | jq -r '.[] | "\(.StartLine) \(.EndLine)"' | awk 'FILENAME == ARGV[1] {for (i = $1; i <= $2; i++) m[i] = 1; n++; next} !n {print "no finding: stop and ask the person"; exit 1} FNR in m {print FNR": <redacted>"; next} {print FNR": "$0}' - <file>
+   # replace: lines <start> to <end> (StartLine, EndLine) become <code>
+   cat > <file>.code <<'PP_CODE'
+   <code>
+   PP_CODE
+   awk -v s=<start> -v e=<end> 'FILENAME == ARGV[1] {r = r (FNR > 1 ? "\n" : "") $0; next} FNR == s {print r} FNR >= s && FNR <= e {next} 1' <file>.code <file> > <file>.tmp && cat <file>.tmp > <file>; rm -f <file>.code <file>.tmp
+   # check: clean, then only the new lines (<start> to <last>, the last line of your code), which hold no secret now
+   if gitleaks dir --no-banner --redact <file> >/dev/null 2>&1; then echo clean; sed -n '<start>,<last>p' <file>; else echo "still flagged: run find again"; fi
+   ```
+
+   The whole range is replaced, so any other code on those lines is gone: run the repo's typecheck and tests, and if the lines held other code, give the change to the person to restore it rather than reading the original. Add the name to `.env.example` (`fix(config): read stripe key from env`).
 4. **History.** Not pushed yet (the hook or `pre-push.sh` stopped it): take the value out of the commit itself before pushing, so it never reaches GitHub. Last commit: `git commit --amend --no-edit`. An older one (no interactive editor needed): stage the fix, `git commit --fixup=<sha>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash origin/develop` (or `origin/<the PR's base>`). A whole credential file (a service-account JSON, a `.env`): `git rm --cached <file>` and add it to `.gitignore` before the fixup; ignoring it alone leaves it tracked. A new commit on top leaves the value in history. Then rerun the scan (`gitleaks git --redact --log-opts=origin/develop..HEAD`, same base) and push only when it is clean. Already pushed: CI scans every commit on the branch since `develop`, so it keeps failing while the old commit is in the branch. This is the only history rewrite an agent prepares (**paperplane-shipping-changes** carves it out): do the same fixup and autosquash locally, then stop; do not push. Agents never force-push; a person may on their own branch (guide §2), so **the person force-pushes**: give them `git push --force-with-lease` to run from that branch. Never rewrite `develop`, `uat` or `main`.
 5. **Say in the PR's Risk section** that a secret was exposed and rotation was requested. Don't include the value.
 
 ## When a secret was posted in a PR, issue or comment
 
 1. **Send the step 1 message** to the CTO anyway: `Secret posted in <repo> <PR/issue #N> <body or comment link>. Needs rotation.` Removing it does not unexpose it: GitHub keeps every edit in the comment's edit history, readable by anyone who can see the thread.
-2. **Edit it out.** The person who posted it (or a maintainer) removes the value in GitHub's editor. Don't fetch and rewrite the text yourself: that reads the value into your context.
+2. **Delete it, a person's action.** Editing the value out is not enough: the old text stays in the edit history. Tell the person who posted it (or a maintainer) to delete the comment, or to delete that revision from the edit history (GitHub's "Edited" menu); a PR or issue body can only lose the revision. Don't fetch, rewrite or delete the text yourself: fetching reads the value into your context. Rotation still goes through the CTO, whatever is deleted.
 3. **Answer the request**, if it was one, with where values come from (Rules), not the values.
 
 ## Rationalizations

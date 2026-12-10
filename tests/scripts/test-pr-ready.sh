@@ -160,5 +160,45 @@ for p in 'contents: write' 'pull-requests: write' 'issues: write' 'checks: read'
 done
 check "workflow: exactly four permissions" "$(awk '/^permissions:/{f=1;next} f&&/^[^ ]/{exit} f&&NF{n++} END{print n+0}' "$W")" 4
 
+# paperplane-pr-ready's body filter, taken from its SKILL.md so the test tracks the doc:
+# a line is hidden only when it looks like it holds a value, not when a word merely contains "key" or "token".
+SK="$here/skills/paperplane-pr-ready/SKILL.md"
+filter=$(awk '/--jq \.body \| awk '"'"'$/ { f = 1; next } f { print; if (/'"'"'$/) exit }' "$SK" | sed '$ s/'"'"'$//')
+check "pr-ready filter: found in SKILL.md" "$([ -n "$filter" ] && echo found)" found
+body_file="$work/body.md"
+cat > "$body_file" <<'EOF'
+## What changed
+Design tokens now come from the theme package.
+Fixes the auth token refresh on resume.
+
+## How I verified it
+- Commands: pnpm test, 42 passed
+- iOS: iPhone 15 Pro sim, iOS 26, hardware keyboard on
+- Android: monkey test for 10 minutes on Pixel 8
+STRIPE_KEY=@STRIPE_FAKE@
+token: ghp_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE
+-----BEGIN PRIVATE KEY-----
+api_key = "FAKE_VALUE_0123456789"
+
+## Risk
+Password reset email copy could change. Not done: Android device.
+EOF
+# The fake Stripe key is assembled at run time so the repo's own secret scan stays clean.
+stripe_fake="sk_""live_FAKEFAKEFAKE"
+sed "s/@STRIPE_FAKE@/$stripe_fake/" "$body_file" > "$body_file.tmp" && mv "$body_file.tmp" "$body_file"
+filtered=$(awk "$filter" "$body_file")
+for l in "Design tokens now come from the theme package." "Fixes the auth token refresh on resume." \
+         "- iOS: iPhone 15 Pro sim, iOS 26, hardware keyboard on" "- Android: monkey test for 10 minutes on Pixel 8" \
+         "Password reset email copy could change. Not done: Android device."; do
+  if printf '%s\n' "$filtered" | grep -qxF -- "$(grep -nxF -- "$l" "$body_file" | cut -d: -f1): $l"; then
+    pass=$((pass+1)); echo "ok   pr-ready filter shows: $l"
+  else fail=$((fail+1)); echo "FAIL pr-ready filter hides a benign line: $l"; printf '%s\n' "$filtered" | sed 's/^/     /'; fi
+done
+for v in "$stripe_fake" ghp_FAKE 'BEGIN PRIVATE' FAKE_VALUE; do
+  if printf '%s\n' "$filtered" | grep -qF -- "$v"; then fail=$((fail+1)); echo "FAIL pr-ready filter shows a value-like line: $v"
+  else pass=$((pass+1)); echo "ok   pr-ready filter hides: $v"; fi
+done
+check "pr-ready filter: hidden lines say so" "$(printf '%s\n' "$filtered" | grep -c 'not shown')" 4
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

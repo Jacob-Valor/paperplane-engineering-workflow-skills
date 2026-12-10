@@ -6,7 +6,7 @@
 #   default     app repo when app.json or eas.json is at the root of develop
 # Prints one line per check: PASS|FAIL|WARN  <check>  <detail>, then a summary.
 # Uses `gh api` GET requests only; it never changes anything on GitHub.
-# Exit codes: 0 no FAIL (WARN lines may need a look) · 1 at least one FAIL ·
+# Exit codes: 0 no FAIL (fix every WARN but the CTO's choices; see SKILL.md "Done when") · 1 at least one FAIL ·
 #             2 usage error, gh missing, or the repo cannot be read
 set -uo pipefail
 
@@ -183,9 +183,9 @@ else
   elif [ -n "$uses" ]; then report FAIL standard-workflow "calls $uses, want $want@v<N>; $pinfix"
   else report FAIL standard-workflow "does not call $want@v<N>; $pinfix"; fi
   if [ "${flags#rfr=1}" != "$flags" ]; then report PASS standard-ready_for_review "pull_request types include ready_for_review"
-  else report WARN standard-ready_for_review "pull_request types lack ready_for_review; draft PRs marked ready skip CI (template change pending)"; fi
+  else report FAIL standard-ready_for_review "pull_request types lack ready_for_review, so a draft PR marked ready skips CI; replace the file with templates/standard.yml"; fi
   if [ "${flags% conc=1}" != "$flags" ]; then report PASS standard-concurrency "cancels the previous run of the same PR"
-  else report WARN standard-concurrency "no 'concurrency' with cancel-in-progress: true; every push bills a full run (replace with the template)"; fi
+  else report FAIL standard-concurrency "no top-level 'concurrency' with cancel-in-progress: true, so every push bills a full run; replace the file with templates/standard.yml"; fi
   if [ "$app" = yes ]; then
     if printf '%s\n' "$wf" | grep -qE '^[[:space:]]*mobile:[[:space:]]*true([[:space:]]|$)'; then report PASS standard-mobile "mobile: true"
     else report FAIL standard-mobile "app repo, but standard.yml does not pass 'with: mobile: true'"; fi

@@ -117,6 +117,34 @@ check "git hook: remote not named origin gets the full check" grep -q '\.env fil
 ( cd "$work/up-named" && git reset -q --hard upstream/develop && echo u > u && git add u && git commit -qm "fix(u): u" )
 expect "git hook: clean push to a remote not named origin allowed" 0 in_dir "$work/up-named" git push -q upstream fix/env-up
 
+# A personal fork with a stale develop: the base stays origin/develop, so commits already on origin/develop
+# (here an old .env) are not counted as the branch's own.
+git clone -q --bare "$work/origin.git" "$work/fk-origin.git" 2>/dev/null
+git clone -q --bare "$work/fk-origin.git" "$work/fk-fork.git" 2>/dev/null   # the fork's develop stays at this point
+( git clone -q "$work/fk-origin.git" "$work/fk-other" 2>/dev/null && cd "$work/fk-other" &&
+  git config user.email o@example.com && git config user.name O && git switch -q develop &&
+  echo X=1 > .env.local && git add -f .env.local && git commit -qm "old env on develop" && git push -q origin develop )
+git clone -q "$work/fk-origin.git" "$work/fk" 2>/dev/null
+( cd "$work/fk" && git config user.email dev@example.com && git config user.name Dev &&
+  git remote add fork "$work/fk-fork.git" && git fetch -q fork && bash "$H/install-git-hook.sh" >/dev/null &&
+  git switch -qc fix/fk origin/develop && echo f > f && git add f && git commit -qm "fix(f): f" )
+expect "git hook: push to a fork with a stale develop checks against origin/develop" 0 in_dir "$work/fk" git push -q fork fix/fk
+
+# Without gitleaks and with no develop to compare against, the hook scans the pushed commits itself:
+# a secret typed while resolving a merge conflict exists only in the merge commit.
+git init -q --bare "$work/nodev.git"
+git clone -q "$work/nodev.git" "$work/nodev" 2>/dev/null
+( cd "$work/nodev" && git config user.email dev@example.com && git config user.name Dev && git config rerere.enabled false &&
+  bash "$H/install-git-hook.sh" >/dev/null && git switch -qc feature/m && echo one > c.txt && git add c.txt &&
+  git commit -qm base && git switch -qc tmp/theirs && printf 'one\ntheirs\n' > c.txt && git commit -qam theirs &&
+  git switch -q feature/m && printf 'one\nours\n' > c.txt && git commit -qam ours &&
+  { git merge -q tmp/theirs >/dev/null 2>&1; true; } && printf 'one\nconst apiKey = "FAKE_MERGE_VALUE_1234"\n' > c.txt &&
+  git add c.txt && git commit -qm "merge theirs" >/dev/null && printf 'one\nfixed\n' > c.txt && git commit -qam "remove the key" )
+nd_merge=$(git -C "$work/nodev" rev-parse --short HEAD~1)
+expect "git hook without gitleaks: a merge-commit secret pushed with no develop is listed" 0 in_dir "$work/nodev" env PATH="$nogl" git push -q origin feature/m
+check "git hook without gitleaks: the merge's hit names its commit" grep -qx "  $nd_merge c.txt:2" /tmp/pp-test-out.$$
+check "git hook without gitleaks: never prints the merge's value" bash -c "! grep -q FAKE_MERGE /tmp/pp-test-out.$$"
+
 # Chaining a foreign hook
 expect "git hook: uninstall" 0 bash "$H/install-git-hook.sh" --uninstall
 check "git hook: uninstall removes it" test ! -e .git/hooks/pre-push

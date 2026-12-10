@@ -46,7 +46,8 @@ no_gitleaks() { # no_gitleaks <branch> <log-opts> [printed]: printed = pre-push.
   local hits
   if [ -z "${3:-}" ]; then
     # shellcheck disable=SC2086 # log-opts are several words (`<sha> --not --remotes=<remote>`)
-    hits=$(git log -p --no-color -U0 --format= $2 </dev/null | bash "$skill_dir/scripts/secret-lines.sh")
+    # --cc: a merge commit's own lines (a conflict resolution) count too; each hit names its commit (<sha> file:line)
+    hits=$(git log -p --cc --no-color -U0 --format='commit %h' $2 </dev/null | bash "$skill_dir/scripts/secret-lines.sh" | sort -u)
     echo "gitleaks not installed; added lines in $1 that name a key, secret, token or password (file:line only, never print them):"
     printf '%s\n' "${hits:-(none)}" | sed 's/^/  /'
   fi
@@ -72,11 +73,13 @@ scan_range() { # scan_range <branch> <log-opts>
   fi
 }
 
-# The base is develop on the remote being pushed to (not always called origin). A URL instead of a remote
-# name, or a remote with no develop fetched, falls back to origin/develop.
+# The base is origin/develop, even on a push to a personal fork (whose develop may be stale and would widen the range).
+# Only a clone with no origin/develop (its main remote is called something else) uses the pushed remote's develop.
 base_ref=origin/develop
-git remote 2>/dev/null | grep -qxF -- "$remote" && git rev-parse --verify --quiet "refs/remotes/$remote/develop" >/dev/null \
-  && base_ref="$remote/develop"
+if ! git rev-parse --verify --quiet refs/remotes/origin/develop >/dev/null; then
+  git remote 2>/dev/null | grep -qxF -- "$remote" && git rev-parse --verify --quiet "refs/remotes/$remote/develop" >/dev/null \
+    && base_ref="$remote/develop"
+fi
 
 full_check() { # full_check <name> <commit> <log-opts>: pre-push.sh on that commit; gitleaks alone if it cannot run
   bash "$skill_dir/scripts/pre-push.sh" "$base_ref" "$2" </dev/null
