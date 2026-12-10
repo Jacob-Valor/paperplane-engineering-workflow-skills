@@ -1,6 +1,6 @@
 ---
 name: paperplane-building
-description: Paper Plane's rules for the code itself (the guide's building.md) — route request and response schemas and docs/openapi.json, generated client types (make types), idempotency keys on charges, messages and other side effects, money as integer minor units, background work in the job table, two-step database changes, webhook verification, dead code, and which tests a change needs. Use when coding in a paperplanehq repository: an endpoint's schemas, a charge or SMS, an amount of money, a delayed or scheduled task, adding or dropping a column, handling a webhook, or choosing tests. Where a file, module or screen goes is paperplane-architecture.
+description: Paper Plane's rules for the code itself (the guide's building.md) — route request and response schemas and docs/openapi.json, generated client types (make types), idempotency keys on charges, messages and other side effects, money as integer minor units, background work in the job table, two-step database changes, webhook verification, dead code, and which tests a change needs. Use when coding in a paperplanehq repository — an endpoint's schemas, a charge or SMS, an amount of money, a delayed or scheduled task, adding or dropping a column, handling a webhook, or choosing tests. Where a file, module or screen goes is paperplane-architecture.
 license: Proprietary
 metadata:
   author: jacob-valor

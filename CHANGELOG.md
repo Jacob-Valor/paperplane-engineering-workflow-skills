@@ -30,7 +30,7 @@ Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Te
 - **Reviewing PRs**: `gather.sh` gives the size without lockfiles (the 400-line rule leaves them out), and no longer reads "no checks reported" as a failing check.
 
 ### Tests
-- `test-skills-lint.sh` reads each skill's `references/*.md` too, and checks rules, not only wording: every `gh pr create --base` is develop (uat and main only in releasing), new branches use the guide's prefixes (`hotfix/` and `chore/merge-back-` only in releasing), "ready" in a description belongs to pr-ready and shipping-changes, and the "team convention" label check ignores case.
+- `test-skills-lint.sh` reads each skill's `references/*.md` too, and checks rules, not only wording: every `gh pr create --base` is develop (uat and main only in releasing), new branches use the guide's prefixes (`hotfix/` and `chore/merge-back-` only in releasing), "ready" in a description belongs to pr-ready and shipping-changes, the "team convention" label check ignores case, and an unquoted `name` or `description` holding `: ` or ` #` (invalid plain YAML, which the spec validator rejects) fails locally.
 - Triggering: a coding request may name all three coding skills (shipping-changes, building, architecture), which the grader failed before (Haiku's one recorded miss, #28); new prompts 33-35. New scenarios S85 (a new module with coding rules inside) and S86.
 - `tests/drift/check.sh` reads the checklist count from `references/ready.md`.
 

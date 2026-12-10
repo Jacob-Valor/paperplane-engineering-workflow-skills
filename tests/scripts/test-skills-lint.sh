@@ -165,6 +165,14 @@ for s in $skills; do check "pnpm only: $s" pnpm_ok "$s"; done
 for s in paperplane-shipping-changes paperplane-reviewing-prs paperplane-repo-setup; do
   check "pnpm rule stated: $s" grep -q 'pnpm' "skills/$s/SKILL.md"; done
 
+# Plain (unquoted) YAML scalars cannot hold ": " or " #": a strict parser (the spec validator in CI) rejects them.
+yaml_plain_ok() {
+  local l
+  l=$(front "$1" | grep -E '^(name|description): ' | sed -E 's/^[a-z]+: //' | grep -vE "^[\"']" | grep -E ': | #') || return 0
+  bad "$1: unquoted frontmatter value has ': ' or ' #' (quote it or reword): $(printf '%s' "$l" | cut -c1-80)"; return 1
+}
+for s in $skills; do check "frontmatter values are valid plain YAML: $s" yaml_plain_ok "$s"; done
+
 # ---------------------------------------------------------------- (e) description trigger ownership
 # term-regex#skills allowed to use it in their description (short names without the paperplane- prefix)
 OWNERS='
