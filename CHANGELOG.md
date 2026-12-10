@@ -9,8 +9,10 @@ Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Te
 - **Secret incidents**: a secret the user pastes into the conversation is never repeated, stored, tested or used; refer to it by type only (Snyk W007).
 - Skill metadata `author` is now `jacob-valor`, the publisher on skills.sh (Gen Agent Trust Hub flagged the `paperplanehq` author as a mismatch).
 
+### Removed
+- **Drift workflow** (`drift.yml`) and its `ORG_READ_TOKEN` secret. The guide repo is private and there is no token for it, so every scheduled run since 2026-11-02 failed without checking anything (issue #25). The drift check itself stays: run `bash tests/drift/check.sh` locally with a `gh` login that can read the guide (it passed on 2026-12-10). The offline `test-drift.sh` still runs on every pull request.
+
 ### Fixed
-- **Drift workflow** (`drift.yml`): a new "Check the token" step fails first, with a plain message, when `ORG_READ_TOKEN` is empty, as `eval.yml` already does for `ANTHROPIC_API_KEY`. Every scheduled run since 2026-11-02 had failed this way (issue #25, `GH_TOKEN:` empty in the log) and read as possible drift; run locally, the drift check passes.
 - **Tests**: `test-shipping-scripts.sh` failed ("pre-push exits 3 without gitleaks: exit 0") and `test-hooks.sh` silently skipped its three missing-gitleaks git-hook tests on any machine with gitleaks in `/usr/bin`, because both hid gitleaks with `PATH=/usr/bin:/bin`. They now build a folder of links to every command on `PATH` except gitleaks and run with that. CI was unaffected (its runners have no gitleaks in `/usr/bin`).
 
 ## v2026.11.30.2
