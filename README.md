@@ -66,7 +66,7 @@ tests/eval/sandbox/run.py                 tool-using eval in a throwaway repo, g
 tests/scripts/                            behaviour tests for every script and hook, run in CI
 tests/drift/check.sh                      do the skills still match the live guide? (run locally)
 .github/workflows/validate.yml            spec validation, shellcheck, script tests, eval self-tests
-.github/workflows/eval.yml                agent evals: triggering on PRs, all scenarios weekly (needs ANTHROPIC_API_KEY)
+.github/workflows/eval.yml                eval self-tests on PRs (offline; the live eval runs locally)
 ```
 
 ## Hooks (recommended for everyone)
