@@ -9,11 +9,12 @@ checkout sets `persist-credentials: false`, no secret is referenced by a step th
 
 ## Secrets never reach pull-request code
 
-`ANTHROPIC_API_KEY` (eval.yml) and `ORG_READ_TOKEN` (drift.yml) are used only on `schedule` and
-`workflow_dispatch`. A pull request can edit any script, so a run triggered by one must not hold a
-secret. On pull requests eval.yml runs the offline self-tests and writes "live check skipped on
-pull requests (no secrets by design)" to the job summary; drift.yml has no pull request trigger
-(validate.yml already runs `tests/scripts/test-drift.sh`, the fake-gh test, on every pull request).
+`ANTHROPIC_API_KEY` (eval.yml) is used only on `schedule` and `workflow_dispatch`. A pull request
+can edit any script, so a run triggered by one must not hold a secret. On pull requests eval.yml
+runs the offline self-tests and writes "live check skipped on pull requests (no secrets by design)"
+to the job summary. The live drift check (`tests/drift/check.sh`) has no CI job: the guide repo is
+private, so it runs locally with your own `gh` login. validate.yml runs `tests/scripts/test-drift.sh`,
+the fake-gh test, on every pull request.
 A manual dispatch runs the code of the branch you pick with the secret: dispatch only branches you
 trust.
 

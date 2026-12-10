@@ -64,9 +64,8 @@ tests/eval/reference_probe.py             does an agent with only the read tool 
 tests/eval/checks.py                      mechanical checks on top of the model grader
 tests/eval/sandbox/run.py                 tool-using eval in a throwaway repo, graded by end state
 tests/scripts/                            behaviour tests for every script and hook, run in CI
-tests/drift/check.sh                      do the skills still match the live guide?
+tests/drift/check.sh                      do the skills still match the live guide? (run locally)
 .github/workflows/validate.yml            spec validation, shellcheck, script tests, eval self-tests
-.github/workflows/drift.yml               weekly drift check (needs the ORG_READ_TOKEN secret)
 .github/workflows/eval.yml                agent evals: triggering on PRs, all scenarios weekly (needs ANTHROPIC_API_KEY)
 ```
 

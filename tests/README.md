@@ -6,7 +6,7 @@ Three kinds of tests:
 |---|---|---|
 | Script tests | Behaviour of every script and hook under `skills/` | `bash tests/scripts/run.sh` (also runs in CI) |
 | Agent scenarios | Whether an agent with the skill does the right thing under pressure | `python3 tests/eval/run.py` (below; needs a `claude` login, not run in CI) |
-| Drift check | Whether the skills still match the live guide in `paperplanehq/paperplane-engineering` | `bash tests/drift/check.sh` (weekly in CI with the `ORG_READ_TOKEN` secret) |
+| Drift check | Whether the skills still match the live guide in `paperplanehq/paperplane-engineering` | `bash tests/drift/check.sh` (run locally with a `gh` login that can read the guide; no CI job) |
 
 ## Running a scenario
 
