@@ -64,6 +64,22 @@ today=$(date +%Y.%m.%d)
 expect "default date is today" 0 nt
 tomorrow_ok=$(date +%Y.%m.%d)
 if [ "$today" = "$tomorrow_ok" ]; then same "default date: name" "$out" "prod-$today"; else pass=$((pass+1)); echo "ok   default date: skipped, midnight passed"; fi
+# PAPERPLANE_RELEASE_TZ: the day in that zone. UTC+14 and UTC-12 are always on different days.
+east=$(TZ=Etc/GMT-14 date +%Y.%m.%d)
+expect "release TZ UTC+14" 0 env PAPERPLANE_RELEASE_TZ=Etc/GMT-14 bash "$S/next-tag.sh" --no-fetch
+cp "$out" "$out.east"
+expect "release TZ UTC-12" 0 env PAPERPLANE_RELEASE_TZ=Etc/GMT+12 bash "$S/next-tag.sh" --no-fetch
+if [ "$east" = "$(TZ=Etc/GMT-14 date +%Y.%m.%d)" ]; then
+  same "release TZ UTC+14: that zone's day" "$out.east" "prod-$east"
+  same "release TZ UTC-12: that zone's day" "$out" "prod-$(TZ=Etc/GMT+12 date +%Y.%m.%d)"
+  [ "$(cat "$out")" != "$(cat "$out.east")" ] && { pass=$((pass+1)); echo "ok   release TZ: the two zones give different days"; } \
+    || { fail=$((fail+1)); echo "FAIL release TZ: UTC+14 and UTC-12 gave the same day"; }
+else pass=$((pass+3)); echo "ok   release TZ: skipped, midnight passed"; fi
+rm -f "$out.east"
+expect "release TZ: unknown zone is a usage error" 2 env PAPERPLANE_RELEASE_TZ=Mars/Olympus bash "$S/next-tag.sh" --no-fetch
+expect "release TZ: path tricks are a usage error" 2 env PAPERPLANE_RELEASE_TZ=../zoneinfo/UTC bash "$S/next-tag.sh" --no-fetch
+expect "release TZ: --date wins over the zone" 0 env PAPERPLANE_RELEASE_TZ=Mars/Olympus bash "$S/next-tag.sh" --no-fetch --date 2026-10-20
+same   "release TZ: --date name" "$out" "prod-2026.10.20"
 
 expect "--previous: newest prod tag by name" 0 nt --previous
 same   "--previous: name" "$out" "prod-2026.10.10"
@@ -95,6 +111,13 @@ expect "--previous --before the base (lightweight, older commit date than earlie
 same   "--previous --before base: previous day's highest" "$out" "prod-2026.11.01.10"
 expect "next tag after lightweight .10" 0 nt --date 2026-12-01
 same   "next after lightweight .10: name" "$out" "prod-2026.12.01.11"
+# git's version:refname sort follows versionsort.suffix; with suffix .2 it put prod-D.2 below prod-D.
+git config versionsort.suffix .2
+expect "--previous ignores versionsort.suffix" 0 nt --previous
+same   "--previous versionsort.suffix: name" "$out" "prod-2026.12.01.10"
+expect "--previous --before .2 ignores versionsort.suffix" 0 nt --previous --before prod-2026.12.01.2
+same   "--previous --before .2 versionsort.suffix: the base tag" "$out" "prod-2026.12.01"
+git config --unset versionsort.suffix
 expect "--before an unknown tag is a usage error" 2 nt --previous --before prod-2026.01.01
 expect "--before without --previous is a usage error" 2 nt --before prod-2026.10.10
 

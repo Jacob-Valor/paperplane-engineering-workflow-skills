@@ -74,7 +74,7 @@ if tpl=$(raw templates/pull_request_template.md); then
   if printf '%s\n' "$tpl" | grep -q '^AI-assisted:'; then ok "PR template" "has 'AI-assisted:'"
   else bad "PR template" "line 'AI-assisted:' is gone from templates/pull_request_template.md"; fi
   boxes=$(printf '%s\n' "$tpl" | grep -c '^- \[ \]')
-  ship="$skills/paperplane-shipping-changes/SKILL.md"
+  ship="$skills/paperplane-shipping-changes/references/ready.md" # the Ready checklist lives here
   want=$(grep -oE 'all [0-9]+ boxes' "$ship" 2>/dev/null | head -1 | grep -oE '[0-9]+')
   if [ -z "$want" ]; then bad "checklist boxes" "no 'all N boxes' phrase in $ship"
   elif [ "$boxes" -eq "$want" ]; then ok "checklist boxes" "$boxes boxes, skill says all $want"

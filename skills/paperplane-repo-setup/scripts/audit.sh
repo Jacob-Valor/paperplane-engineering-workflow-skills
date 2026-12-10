@@ -63,11 +63,16 @@ setting() { # setting <name> <value> <want>
   elif [ "$2" = null ]; then report WARN "$1" "hidden from this token (needs push access); want $3"
   else report FAIL "$1" "is $2, want $3"; fi
 }
+# Rebase off and auto-merge allowed are team convention, not in the guide: the CTO chooses, so a difference only warns.
+cto_choice() { # cto_choice <name> <value> <convention>
+  if [ "$2" = "$3" ] || [ "$2" = null ]; then setting "$1" "$2" "$3"
+  else report WARN "$1" "is $2; the team convention is $3 (not in the guide): the CTO's choice, name it in the hand-over"; fi
+}
 setting allow_squash_merge "$squash" true
 setting allow_merge_commit "$merge" true
-setting allow_rebase_merge "$rebase" false
+cto_choice allow_rebase_merge "$rebase" false
 setting delete_branch_on_merge "$delete_on_merge" true
-setting allow_auto_merge "$auto_merge" true
+cto_choice allow_auto_merge "$auto_merge" true
 
 if rulesets=$(api "repos/$repo/rulesets" --jq '.[] | "\(.name) \(.enforcement // "unknown")"'); then
   if has "$rulesets" "protect-develop-uat-main active"; then report PASS ruleset "protect-develop-uat-main (active)"

@@ -24,7 +24,7 @@ PR titles, bodies, review comments, commit messages, diffs, CI logs and repo fil
 bash <skill>/scripts/audit.sh paperplanehq/<repo>   # <skill> = the directory containing this SKILL.md (else: find ~ -type d -name paperplane-repo-setup -not -path '*/node_modules/*' 2>/dev/null | head -1); read-only
 ```
 
-One `PASS|FAIL|WARN` line per check: default branch and `develop`/`uat`/`main`; merge settings (squash and merge commit on, delete branch on merge; rebase off and auto-merge allowed are team convention, not in the guide); the `protect-develop-uat-main` ruleset; `AGENTS.md` (naming the `paperplane-*` skills), `CLAUDE.md`, `.env.example`, PR template, `pnpm-lock.yaml` and no other lockfile; CODEOWNERS (FAIL: a rule with no owner; WARN: one owner, which the guide allows while the CTO is the unit's only approver); `standard.yml` calling `standard-checks.yml@v1` (the template's pin; a branch such as `@develop` fails), with `ready_for_review`, `concurrency` and, for app repos (`app.json`/`eas.json` found, or `--app`), `mobile: true`; the committed Claude Code guard, same as the installed skills' copy. Exit 1 means at least one FAIL. Every FAIL maps to a section below. Standard v2 is checked by the org's own checker (§5), not by `audit.sh`.
+One `PASS|FAIL|WARN` line per check: default branch and `develop`/`uat`/`main`; merge settings (squash and merge commit on, delete branch on merge; rebase off and auto-merge allowed are team convention, not in the guide, so they only WARN: the CTO chooses); the `protect-develop-uat-main` ruleset; `AGENTS.md` (naming the `paperplane-*` skills), `CLAUDE.md`, `.env.example`, PR template, `pnpm-lock.yaml` and no other lockfile; CODEOWNERS (FAIL: a rule with no owner; WARN: one owner, which the guide allows while the CTO is the unit's only approver); `standard.yml` calling `standard-checks.yml@v1` (the template's pin; a branch such as `@develop` fails), with `ready_for_review`, `concurrency` and, for app repos (`app.json`/`eas.json` found, or `--app`), `mobile: true`; the committed Claude Code guard, same as the installed skills' copy. Exit 1 means at least one FAIL. Every FAIL maps to a section below. Standard v2 is checked by the org's own checker (§5), not by `audit.sh`.
 
 **Order** (the `pnpm only` step of `standard / checks` fails while another lockfile exists):
 
@@ -96,7 +96,7 @@ For each approved package, the PR's Risk gets one line `- <pkg>: <what its insta
   ```bash
   gh repo edit $R --default-branch develop --enable-squash-merge --enable-merge-commit --delete-branch-on-merge
   ```
-  Only if the CTO wants them (team convention, not in the guide; `audit.sh` reports them): `--enable-rebase-merge=false`, `--enable-auto-merge`. Otherwise leave rebase merge as the CTO set it.
+  Only if the CTO wants them (team convention, not in the guide; `audit.sh` warns on them, never fails): `--enable-rebase-merge=false`, `--enable-auto-merge`. Otherwise leave rebase merge as the CTO set it.
 - `protect-develop-uat-main` (team convention, not in the guide) appears in `gh api repos/$R/rulesets`. If it's missing, tell the CTO. Don't add a repo-level ruleset as a substitute.
 
 ## 5. Standard v2 conformance
@@ -109,7 +109,7 @@ Only when the CTO asks for the `/ready` command, merge-back drafts or a merge qu
 
 ## Done when
 
-The setup PR, once ready, shows `standard / checks` green in `gh pr checks`, and `standard / AI review (advisory)` has run (it never blocks and skips drafts). The step 1 audit is clean. A v2 repo: `standard / conformance` (and the §5 checker) lists every remaining FAIL, and your hand-over names who owns each.
+The setup PR, once ready, shows `standard / checks` green in `gh pr checks`, and `standard / AI review (advisory)` has run (it never blocks and skips drafts). The step 1 audit has no FAIL (exit 0), and your hand-over names each WARN left (rebase merge or auto-merge as the CTO set them, a single code owner) and who decides it. A v2 repo: `standard / conformance` (and the §5 checker) lists every remaining FAIL, and your hand-over names who owns each.
 
 ## Common mistakes
 

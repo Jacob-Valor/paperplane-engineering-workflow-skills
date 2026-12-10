@@ -16,6 +16,8 @@ skills=$(ls -d skills/*/ | sed 's#skills/##; s#/$##')
 body() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{f=0;next} !f' "skills/$1/SKILL.md"; } # after the frontmatter (awk: sed ranges differ between BSD and GNU)
 front() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "skills/$1/SKILL.md"; }
 desc() { front "$1" | sed -n 's/^description: *//p'; }
+# allmd <skill>: the body plus every references/*.md, so a rule moved out of SKILL.md is still checked.
+allmd() { local f; body "$1"; for f in "skills/$1"/references/*.md; do [ -f "$f" ] && cat "$f"; done; return 0; }
 
 # ---------------------------------------------------------------- (a) frontmatter
 spec_keys=" name description license compatibility metadata allowed-tools "
@@ -99,8 +101,8 @@ for s in paperplane-shipping-changes paperplane-releasing; do
   check "exception rule present: $s" grep -qF -- "$EXC" <<<"$(body "$s")"; done
 # Force-push: whoever mentions it says agents never do it (the human does).
 fp_ok() {
-  body "$1" | grep -qi 'force-push' || return 0
-  body "$1" | grep -q "$FP" || { bad "$1: mentions force-push without '$FP'"; return 1; }
+  allmd "$1" | grep -qi 'force-push' || return 0
+  allmd "$1" | grep -q "$FP" || { bad "$1: mentions force-push without '$FP'"; return 1; }
 }
 for s in $skills; do check "force-push wording: $s" fp_ok "$s"; done
 check "force-push: shipping says a person may on their own branch" grep -q 'A person may on their own branch' skills/paperplane-shipping-changes/SKILL.md
@@ -109,7 +111,7 @@ label_ok() {
   local rc=0 l
   while IFS= read -r l; do [ -n "$l" ] || continue; bad "$1: unlabelled 'team convention': $l"; rc=1
   done <<EOF2
-$(body "$1" | grep -oE 'team convention.{0,20}' | grep -v '^team convention, not in the guide')
+$(allmd "$1" | grep -oiE 'team convention.{0,20}' | grep -vi '^team convention, not in the guide')
 EOF2
   return $rc
 }
@@ -119,11 +121,42 @@ draft_ok() {
   local rc=0 l
   while IFS= read -r l; do [ -n "$l" ] || continue; case "$l" in *--draft*) ;; *) bad "$1: gh pr create without --draft: $l"; rc=1;; esac
   done <<EOF2
-$(body "$1" | grep 'gh pr create' | grep -v '^[|>]')
+$(allmd "$1" | grep 'gh pr create' | grep -v '^[|>]')
 EOF2
   return $rc
 }
 for s in $skills; do check "draft PRs only: $s" draft_ok "$s"; done
+# PR bases: feature work targets develop; only releasing opens PRs into uat or main (release, hotfix, merge-back).
+base_ok() {
+  local rc=0 b
+  while IFS= read -r b; do [ -n "$b" ] || continue
+    case "$b" in
+      develop|'"$target"'|'<'*) ;;
+      uat|main) [ "$1" = paperplane-releasing ] || { bad "$1: gh pr create --base $b outside releasing"; rc=1; } ;;
+      *) bad "$1: gh pr create --base $b is not develop, uat, main or a placeholder"; rc=1 ;;
+    esac
+  done <<EOF2
+$(allmd "$1" | grep -oE 'gh pr create[^`|]*--base [^ `|]+' | sed 's/.*--base //')
+EOF2
+  return $rc
+}
+for s in $skills; do check "PR bases allowed: $s" base_ok "$s"; done
+# Branch names: the guide's prefixes; hotfix/ and chore/merge-back- only in releasing.
+branch_ok() {
+  local rc=0 n
+  while IFS= read -r n; do [ -n "$n" ] || continue
+    case "$n" in
+      feature/*|fix/*|chore/merge-back-*|chore/*|docs/*|'<feature|fix|chore>/'*|'<feature'*) ;;
+      hotfix/*) [ "$1" = paperplane-releasing ] || { bad "$1: hotfix branch outside releasing: $n"; rc=1; } ;;
+      *) bad "$1: branch name without a guide prefix: $n"; rc=1 ;;
+    esac
+    case "$n" in chore/merge-back-*) [ "$1" = paperplane-releasing ] || { bad "$1: merge-back branch outside releasing: $n"; rc=1; } ;; esac
+  done <<EOF2
+$(allmd "$1" | grep -oE 'git (switch -c|checkout -b) [^ `|)]+' | sed -E 's/git (switch -c|checkout -b) //')
+EOF2
+  return $rc
+}
+for s in $skills; do check "branch names use guide prefixes: $s" branch_ok "$s"; done
 # pnpm only: no skill tells the reader to run npm/yarn/bun/npx as a step (fenced commands).
 pnpm_ok() {
   if fence_cmds "$1" | grep -E '^(npm|yarn|bun|npx)( |$)' >/dev/null; then bad "$1: fenced command uses a non-pnpm tool"; return 1; fi
@@ -150,6 +183,7 @@ auto-merge#shipping-changes repo-setup
 \bCODEOWNERS#repo-setup
 \brevie?w(ing)?\b#reviewing-prs shipping-changes
 review comments#shipping-changes
+\bready\b#pr-ready shipping-changes
 '
 owners_ok() {
   local rc=0 re allowed s have want

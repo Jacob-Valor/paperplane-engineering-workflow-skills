@@ -106,7 +106,9 @@ the tool-run evals, small models often never opened a skill, and only the guard 
 Other agents (Codex, Cursor) get only the git pre-push hook and the server-side ruleset.
 
 The guard is best-effort for a cooperative agent, not a sandbox. It reads the Bash command and the small
-scripts it runs, and fails closed on `$VAR` or `$(...)` in a push target. It does not see other tools
+scripts it runs. It refuses a literal protected branch in a push target, but an unreadable `$VAR` or
+`$(...)` target is allowed unless you are on develop, uat or main (blocking every variable blocked normal
+work). It does not see other tools
 (Edit and Write), remote shells, shell aliases or functions, or code assembled at run time; the header of
 `claude-guard.sh` lists what still gets through. Branch protection and required reviews on the server are
 the real control.

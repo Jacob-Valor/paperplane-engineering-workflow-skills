@@ -100,7 +100,7 @@ EOF
     printf '\nAI-assisted: yes / no\n'
   } > "$FAKE_GH/files/templates/pull_request_template.md"
   printf 'on:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\njobs:\n  standard:\n    uses: paperplanehq/paperplane-engineering/.github/workflows/standard-checks.yml@v1\n' > "$FAKE_GH/files/templates/standard.yml"
-  sed -i.bak 's/all [0-9]* boxes/all 7 boxes/' "$work/skills/paperplane-shipping-changes/SKILL.md"
+  sed -i.bak 's/all [0-9]* boxes/all 7 boxes/' "$work/skills/paperplane-shipping-changes/references/ready.md"
   commit README.md 2026-10-12T09:00:00Z "docs: older change"
   commit templates 2026-10-13T05:39:07Z "docs(workflow): newest change"
 }

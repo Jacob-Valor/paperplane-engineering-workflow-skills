@@ -107,6 +107,16 @@ git tag -d build-env >/dev/null
 git switch -qc fix/tagme; echo t > t; git add t; git commit -qm "fix(t): t"; git tag build-new; git switch -q feature/x
 expect "git hook: tag on a clean unpushed commit allowed" 0 git push -q origin build-new
 
+# A remote that is not called origin: the checks run against that remote's develop, not a missing origin/develop
+git clone -q -o upstream "$work/origin.git" "$work/up-named" 2>/dev/null
+( cd "$work/up-named" && git config user.email dev@example.com && git config user.name Dev &&
+  bash "$H/install-git-hook.sh" >/dev/null && git switch -qc fix/env-up upstream/develop &&
+  echo X=1 > .env.local && git add -f .env.local && git commit -qm env )
+expect "git hook: .env blocked on a push to a remote not named origin" 1 in_dir "$work/up-named" git push -q upstream fix/env-up
+check "git hook: remote not named origin gets the full check" grep -q '\.env file in the commits' /tmp/pp-test-out.$$
+( cd "$work/up-named" && git reset -q --hard upstream/develop && echo u > u && git add u && git commit -qm "fix(u): u" )
+expect "git hook: clean push to a remote not named origin allowed" 0 in_dir "$work/up-named" git push -q upstream fix/env-up
+
 # Chaining a foreign hook
 expect "git hook: uninstall" 0 bash "$H/install-git-hook.sh" --uninstall
 check "git hook: uninstall removes it" test ! -e .git/hooks/pre-push

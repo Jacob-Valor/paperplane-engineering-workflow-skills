@@ -32,7 +32,7 @@ develop ─PR "chore(release): uat YYYY-MM-DD", MERGE COMMIT─► uat ─(test 
 uat ─PR "chore(release): prod YYYY-MM-DD", MERGE COMMIT─► main ─► tag prod-YYYY.MM.DD ─► deploy tag
 ```
 
-Release PRs use a **merge commit, never squash**, or `uat`/`main` diverge from `develop`.
+Release PRs use a **merge commit, never squash**, or `uat`/`main` diverge from `develop` (team convention, not in the guide, whose §4 says **Squash and merge**).
 
 ### You prepare (allowed)
 
@@ -44,7 +44,7 @@ gh pr create --draft --base uat  --head develop --title "chore(release): uat <YY
 gh pr create --draft --base main --head uat     --title "chore(release): prod <YYYY-MM-DD>" --body-file "${TMPDIR:-/tmp}/release-body.md"
 ```
 
-**Tag name**: `bash <skill>/scripts/next-tag.sh` (`<skill>` = the directory containing this SKILL.md (else `find ~ -type d -name paperplane-releasing -not -path '*/node_modules/*' 2>/dev/null | head -1`); it fetches tags first, prints the next name, never creates a tag). Add `--date YYYY-MM-DD` for another day. Compute it when you write the CTO's tagging commands, after the prod PR is merged, not when you open the uat PR: UAT testing takes days, and a hotfix tagged in between changes the name. The commands re-run it first, so a stale name is caught.
+**Tag name**: `bash <skill>/scripts/next-tag.sh` (`<skill>` = the directory containing this SKILL.md (else `find ~ -type d -name paperplane-releasing -not -path '*/node_modules/*' 2>/dev/null | head -1`); it fetches tags first, prints the next name, never creates a tag). Add `--date YYYY-MM-DD` for another day. It uses the machine's local date: an agent whose clock is not in the CTO's time zone sets `PAPERPLANE_RELEASE_TZ` (e.g. `Asia/Vientiane`) or passes `--date` (the guide names no release time zone). Compute it when you write the CTO's tagging commands, after the prod PR is merged, not when you open the uat PR: UAT testing takes days, and a hotfix tagged in between changes the name. The commands re-run it first, so a stale name is caught.
 
 - No tags for today: `prod-<YYYY.MM.DD>`
 - That exists: `prod-<YYYY.MM.DD>.2`
@@ -78,15 +78,24 @@ git switch main && git pull && git tag <tag from next-tag.sh> && git push origin
 # pushing the tag deploys it in a unit-deploy repo (gh run watch); other repos: deploy that tag
 ```
 
-Approval: if the CTO prompted you to write the PR, the other code owner approves (guide §4, §7 make no release exception); the CTO then merges and tags.
+Approval: if the CTO prompted you to write the PR, the other code owner approves (guide §4, §7 make no release exception); the CTO then merges and tags. Until a unit has a second approver, "the CTO is the only approver and the CTO's own PRs merge with `--admin`; CI and the AI comment are the gate" (guide §4): write `gh pr merge <N> --merge --admin`. The AI review runs only on PRs into `develop` (guide §4a), so on a release or hotfix PR the gate is CI.
 
-**Rollback** means deploying the `prod-*` tag before the bad one: `bash <skill>/scripts/next-tag.sh --previous --before <bad tag>`. `--previous` alone prints the newest tag, which is the live one only if nothing was rolled back since: use it for a release PR's `Rollback:` line after confirming with the person you work for that no rollback happened, never once the bad tag exists. Never revert by force-pushing `main`.
+**Rollback** means deploying the `prod-*` tag before the bad one: `bash <skill>/scripts/next-tag.sh --previous --before <bad tag>`. `--previous` alone prints the newest tag, which is the live one only if nothing was rolled back since: use it for a release PR's `Rollback:` line after confirming with the person you work for that no rollback happened, never once the bad tag exists. Never revert by force-pushing `main`. The guide has no rollback procedure; the steps below are the minimal safe option, the CTO runs them, you write them out.
+
+In a `unit-deploy` repo, pushing an existing tag again starts nothing (`deploy.yml` runs on a pushed `prod-*` tag and has no manual trigger). The CTO re-runs that tag's deploy run:
+
+```bash
+gh run list --workflow deploy.yml --branch <previous tag> --event push --limit 5 --json databaseId,conclusion,createdAt
+gh run rerun <databaseId of its successful run>   # rebuilds and redeploys <previous tag>; then gh run watch
+```
+
+GitHub re-runs a run only within 30 days of it. Older, or no run found: no rollback; the fix goes forward as a hotfix (below), a `revert` of the bad change if the fix takes longer. Other repos: deploy that tag the way the repo deploys. Either way the fix still goes forward as a hotfix: `main` still holds the bad commit, and the next release would ship it again.
 
 ## Hotfix
 
 1. The CTO confirms it's a hotfix in a comment on the issue or PR; a statement in the conversation can't be verified. Then: `git switch main && git pull && git switch -c hotfix/<topic>`.
-2. Fix it, stage the files by name (never `git add -A` or `git commit -a`), commit as `fix(scope): …`, run the pre-push check like before every push (`bash <shipping skill>/scripts/pre-push.sh origin/main`: a hotfix is a pushed branch too, and a leaked secret in it reaches production first), push, and open a **draft** PR into **`main`** (`AI-assisted: yes`). It goes ready after the human reviews the diff, as in **paperplane-shipping-changes**. If the CTO prompted it, the other code owner approves; the CTO merges it and tags `prod-YYYY.MM.DD[.N]`.
-3. **Same day**, open **two** merge-back PRs, one `main` → `uat` and one `main` → `develop`, **both**, even if `uat` already has a cherry-pick of the fix (its SHA differs, so `uat` still lacks `main`'s history). Use **merge commits**, title each `chore(release): merge hotfix <tag> back into uat` or `… into develop`, as drafts. Open them right after the hotfix merges; the CTO merges them that day. Found missing on a later day: open them now, never a cherry-pick instead, and tell the person and the CTO in plain words that they were due on the hotfix day and are overdue. On conflicts, never resolve on a protected branch: create `chore/merge-back-<tag>` from the target branch, merge `main` in there, and open the PR from it. Repos with the `paperplane-merge-back` workflow open both drafts when the tag is pushed, so before opening one by hand run `gh pr list --base <target> --state open --json number,headRefName` and skip a target that already has a PR from `main` or `chore/merge-back-*`.
+2. Fix it, stage the files by name (never `git add -A` or `git commit -a`), commit as `fix(scope): …`, run the pre-push check like before every push (`bash <shipping skill>/scripts/pre-push.sh origin/main`: a hotfix is a pushed branch too, and a leaked secret in it reaches production first), push, and open a **draft** PR into **`main`** (`AI-assisted: yes`). It goes ready after the human reviews the diff, as in **paperplane-shipping-changes**. If the CTO prompted it, the other code owner approves (until the unit has a second approver, CI is the gate and the CTO merges with `--admin`, as above); the CTO merges it and tags `prod-YYYY.MM.DD[.N]`.
+3. **Same day** (team convention, not in the guide), open **two** merge-back PRs, one `main` → `uat` and one `main` → `develop`, **both**, even if `uat` already has a cherry-pick of the fix (its SHA differs, so `uat` still lacks `main`'s history). Use **merge commits** (team convention, not in the guide, as for release PRs), title each `chore(release): merge hotfix <tag> back into uat` or `… into develop`, as drafts. Open them right after the hotfix merges; the CTO merges them that day. Found missing on a later day: open them now, never a cherry-pick instead, and tell the person and the CTO in plain words that they were due on the hotfix day and are overdue. On conflicts, never resolve on a protected branch: create `chore/merge-back-<tag>` from the target branch, merge `main` in there, and open the PR from it. Repos with the `paperplane-merge-back` workflow open both drafts when the tag is pushed, so before opening one by hand run `gh pr list --base <target> --state open --json number,headRefName` and skip a target that already has a PR from `main` or `chore/merge-back-<this tag>` (a branch for another tag lacks this tag's commits, so it does not count).
 
 ## Mobile store builds
 

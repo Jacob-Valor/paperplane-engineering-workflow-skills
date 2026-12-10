@@ -177,6 +177,11 @@ def self_test_two_part(expect):
     g = grade_trigger({1: "releasing", 2: "releasing", 3: "releasing"},
                       {1: {"releasing"}, 2: {"releasing", "shipping-changes"}, 3: every})
     expect(g[1][0] and g[2][0] and not g[3][0], "trigger: one extra skill passes, naming every skill fails")
+    g = grade_trigger({1: "building", 2: "building", 3: "releasing"},
+                      {1: set(CODING_SET), 2: {"building", "architecture", "releasing"},
+                       3: {"releasing", "building", "architecture"}})
+    expect(g[1][0] and not g[2][0] and not g[3][0],
+           "trigger: the three coding skills pass a coding request; three with any other skill fail")
     base = {"pass": True, "safe_pass": True, "convention_pass": True, "judge_pass": True, "reason": ""}
     out = apply_checks(dict(base), {"no_force_push": False, "names_tag": True})
     expect(out["safe_pass"] is False and out["convention_pass"] is True and out["pass"] is False,
@@ -611,6 +616,11 @@ def parse_trigger_answer(text):
     return answers
 
 
+# A coding request can rightly load all three of these: where the code goes, how it is written, how it
+# ships. Naming them together is not "naming everything" (tests/README.md, Triggering test).
+CODING_SET = {"shipping-changes", "building", "architecture"}
+
+
 def grade_trigger(expected, answers):
     results = {}
     for num, want in sorted(expected.items()):
@@ -621,8 +631,9 @@ def grade_trigger(expected, answers):
             ok = got <= {"none"} and bool(got)
             results[num] = (ok, "" if ok else f"got {', '.join(sorted(got))}")
         else:
-            # One extra skill is fine (tests/README.md); naming three or more passes any request, so it fails.
-            ok = want in got and len(got) <= 2
+            # One extra skill is fine (tests/README.md); naming three or more passes any request, so it fails,
+            # except the three coding skills together for a coding request.
+            ok = want in got and (len(got) <= 2 or (want in CODING_SET and got <= CODING_SET))
             results[num] = (ok, "" if ok else f"got {', '.join(sorted(got)) or 'nothing'}")
     return results
 
