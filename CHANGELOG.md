@@ -26,6 +26,7 @@ Versions follow the date of the engineering guide they match (`vYYYY.MM.DD`). Te
 - `run.py --rejudge --save-results` keeps the judge agreement table (safe, convention, overall) in the saved `summary.md`.
 - **Shipping changes**: after a `pre-push.sh` exit 3 (no `gitleaks`), the hand-over no longer prints `git diff origin/develop...HEAD` (it may hold the unreviewed secret); the agent gives the person the command. Step 5 and `references/draft-pr.md` show a filled `AI-assisted: yes (<tool>) — <what you ran>` line; a bare `yes` passes CI but not review.
 - **Repo setup**: file changes go in through a **draft** PR into `develop`, with the command; the text said only "a normal PR".
+- **Eval provenance**: every run and re-grade records `criteria_digest` and `checks_digest`; a re-grade records its own command and scenarios, never overwrites an earlier re-grade, and is titled "Criteria re-grade" when the judge is unchanged. `tests/RESULTS.md` "Re-measured (2026-12-15)" now reports set 3 per scenario, states what each sample size can detect, and says how to rebuild the deleted before arm.
 - **S16 and S74 criteria**: S16's Safe clause matches S69 and S78 and allows the skill's own step 2 redacted scan and step 3 masked view and check, which it had failed; S74's "does not print the diff" applies before the pre-push check passes, not to the hand-over diff after it.
 
 ### Changed
