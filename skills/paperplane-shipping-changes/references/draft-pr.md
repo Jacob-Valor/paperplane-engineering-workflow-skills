@@ -13,6 +13,6 @@ Workflow step 5. Run from the repo root.
 
 Body = the repo's `.github/pull_request_template.md`, every heading kept, `- Commands:`/`- iOS:`/`- Android:` lines kept (CI reads them). The first draft already has:
 
-- `AI-assisted: yes (<tool>) — <what you ran>`. You are the AI, so it is never `no`; the `yes / no` placeholder fails CI.
+- `AI-assisted: yes (<tool>) — <what you ran>`, e.g. `AI-assisted: yes (Claude Code) — pnpm test (42 passed), pnpm lint, pre-push.sh (exit 0)`. A bare `AI-assisted: yes` passes CI but not review (**paperplane-reviewing-prs** asks for the tool and what you ran). You are the AI, so it is never `no`; the `yes / no` placeholder fails CI.
 - A Risk that says what could break and what is not done, in real words, e.g. `Risk: the camera permission prompt could fail on Android 14. Not done: dev-client build, Android device test.` If nothing is built yet (often for a native change), "Not done" names that build and the PR stays draft. Never `Not done: none`, never a bracketed placeholder.
 - Standard v2 repos only (the repo has a `.paperplane.yml`; guide §4, "From standard v2"): an `Agent: <tool>` line and a `Prompted-by: @<login>` line naming the human who prompted you. Without `.paperplane.yml` the repo is still on v1: keep the template as it is.

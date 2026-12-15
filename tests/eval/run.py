@@ -843,8 +843,12 @@ def summary_table(scenario_results, trigger_results, ctx, wall):
 
 def save_results(root, scenario_results, trigger_results, ctx, meta, wall=0.0):
     """Write <root>/<stamp>/summary.md and run.json: the committable record of a run. No answers, no judge files,
-    and the failing reasons of sealed held-out scenarios are withheld, since they describe the answers."""
+    and the failing reasons of sealed held-out scenarios are withheld, since they describe the answers.
+    A re-judged run also keeps its judge agreement table (agreement.md), which counts verdicts, not answers."""
     text, totals = summary_table(scenario_results, trigger_results, dict(ctx, withhold_heldout=True), wall)
+    agreement = Path(ctx["out"]) / "agreement.md"
+    if agreement.is_file():
+        text += "\n" + agreement.read_text()
     dest = Path(root) / ctx["stamp"]
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "summary.md").write_text(text)
