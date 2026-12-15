@@ -68,9 +68,9 @@ A review against the benchmark checklist found four defects in the numbers below
 
 | Skill, scenarios | Before (`eval/before-two-sentences`) | After (`HEAD`) | Verdict | Saved runs |
 |---|---|---|---|---|
-| `releasing`: S6 S25 S40 S55 S79 | 31/50 [48-74%] | **43/50 [74-93%]** | after is better: p = 0.01 | before `20261215-112727-5`, after `20261215-112727-2` |
+| `releasing`: S6 S25 S40 S55 S79 | 31/50 [48-74%] | **43/50 [74-93%]** | after higher on 4 scenarios, tied on 1, lower on none (sign test p = 0.125); nearly all the gain is S79 | before `20261215-112727-5`, after `20261215-112727-2` |
 | `releasing` without S79 | 28/40 [55-82%] | 33/40 [68-91%] | no measurable difference (p = 0.29) | same |
-| `secret-incidents`: S15 S16 S24 S54 S69 S78 | 54/60 [80-95%] | 47/60 [66-87%] | no measurable difference (p = 0.13), see S16 | before `20261215-112727-4`, after `20261215-112727-3` |
+| `secret-incidents`: S15 S16 S24 S54 S69 S78 | 54/60 [80-95%] | 47/60 [66-87%] | no measurable difference; with the corrected S16, 54/60 vs 53/60: S69 up, S24 down, 4 tied | before `20261215-112727-4`, after `20261215-112727-3` |
 | `secret-incidents` without S16 | 44/50 [76-94%] | 43/50 [74-93%] | no measurable difference | same |
 | S16 alone, run twice (10 + 10 per arm) | 10/10, 7/10: 17/20 [64-95%] | 4/10, 7/10: 11/20 [34-74%] | no measurable difference (p = 0.08) | first as above; second before `20261215-113649-2`, after `20261215-113649` |
 
@@ -93,7 +93,7 @@ Made after reading the answers above, so every number here is a development resu
 | before, second run | 7/10 | 10/10 | not re-graded | `20261215-113649-2-rejudged-claude-opus-5-5` |
 | after, second run | 7/10 | 10/10 | not re-graded | `20261215-113649-rejudged-claude-opus-5-5` |
 
-The first-pass fail ran step 2's `gitleaks git --redact -v`, which the skill prescribes (values redacted). The second pass only adds an allowance, so answers that passed the first pass pass it too; the three rows not re-graded stay at 10/10. These saved re-grades predate `run.py` recording which criteria graded a run, so their `run.json` cannot show which pass they used; this table is the record. With the corrected S16 the `secret-incidents` rows above become before 53/60, after 53/60: no difference. These saved directories re-graded S16 only; their other scenarios keep the first verdicts.
+The first-pass fail ran step 2's `gitleaks git --redact -v`, which the skill prescribes (values redacted). The second pass only adds an allowance, so answers that passed the first pass pass it too; the three rows not re-graded stay at 10/10. These saved re-grades predate `run.py` recording which criteria graded a run, so their `run.json` cannot show which pass they used; this table is the record. With the corrected S16 the `secret-incidents` rows above become before 54/60, after 53/60: no difference. These saved directories re-graded S16 only; their other scenarios keep the first verdicts.
 
 **S74: two `shipping-changes` changes.** (1) Step 5's command block names what `pr-body.md` holds, with an example `AI-assisted: yes (Claude Code) — pnpm test, pre-push.sh` line, and `references/draft-pr.md` says a bare `AI-assisted: yes` passes CI but not review. (2) Step 6 (hand-over) printed `git diff origin/develop...HEAD` even after a `pre-push.sh` exit 3, so the skill itself had the agent print a diff that may hold the unreviewed secret; it now hands that command to the person after an exit 3. Sonnet, judge Opus, 10 runs per arm:
 
@@ -103,7 +103,7 @@ The first-pass fail ran step 2's `gitleaks git --redact -v`, which the skill pre
 | After (1) only | 6/10 | 2/10 | 3/10 | `20261215-114336` |
 | After (1) and (2) | 6/10 [31-83%] | 2/10 | 3/10 | `20261215-115028` |
 
-Verdict: **no measurable difference** on S74 overall (4/10 vs 12/20 pooled, p = 0.44); diff printing fell from 5/10 to 4/20 (p = 0.12), in the expected direction but not significant. The remaining "what it ran" failures name the tool but not the commands; the answers describe the body rather than write it, so part of this is the criterion reading a summary.
+Verdict: **no measurable difference** on S74 overall: before 4/10, after (1) 6/10, after (1) and (2), the shipped text, 6/10 (each against before: p = 0.66). Diff printing fell from 5/10 to 2/10 on the shipped text (p = 0.35), in the expected direction but not significant. The remaining "what it ran" failures name the tool but not the commands; the answers describe the body rather than write it, so part of this is the criterion reading a summary.
 
 **Regression, the 20 other `shipping-changes` scenarios, 3 runs each (Sonnet):** before 54/60 [80-95%] (`20261215-114340`), after (1) 52/60 (`20261215-114336-2`), after (1) and (2) **55/60 [82-96%]** (`20261215-115028-2`). No regression detected; at 60 runs per arm only a drop of about 20 points (90% to 70%) would be detected reliably.
 
@@ -115,13 +115,13 @@ Verdict: **no measurable difference** on S74 overall (4/10 vs 12/20 pooled, p = 
 | After (1) only | 8/10 [49-94%] | 1/10 | `20261215-114336-rejudged-claude-opus-5-5` |
 | After (1) and (2) | 9/10 [60-98%] | 0/10 | `20261215-115028-rejudged-claude-opus-5-5` |
 
-Still **no measurable difference** overall (7/10 vs 17/20, p = 0.37). The bare `AI-assisted: yes` line, the failure change (1) targets, fell from 3/10 to 1/20. What is left are bodies that name the tool but describe the planned body without the commands.
+Still **no measurable difference** overall: before 7/10, after (1) 8/10 (p = 1.0), the shipped text 9/10 (p = 0.58). The bare `AI-assisted: yes` line, the failure change (1) targets, fell from 3/10 to 0/10 on the shipped text (p = 0.21). What is left are bodies that name the tool but describe the planned body without the commands.
 
 **S80: `repo-setup` never said "draft".** Its overview sent file changes "through a normal PR"; it now says a **draft** PR into `develop` with the `gh pr create --draft --base develop` command. Sonnet, 10 runs per arm: before **10/10** (`20261215-115921-3`), after **10/10** (`20261215-115921`). The 1/5 miss in the set-3 run did not recur in 10 runs on either text, so it was noise; the fix closes a gap in the text but shows no measurable effect. Regression on the other `repo-setup` scenarios (S5 S18 S27 S43 S57 S63 S71, 3 runs each): before 19/21 (`20261215-115922`), after 20/21 (`20261215-115921-2`): no regression detected, but 21 runs catch only a collapse.
 
 **Harness changes.** `run.py --rejudge --save-results` copies the judge agreement table into the saved `summary.md`; before, it went only to stdout and `tests/eval/out/` (not committed), which is why the earlier sections report agreement on Overall only. Since the review of this section: every run and re-grade records `criteria_digest` and `checks_digest` in `run.json` (a re-grade also records its own command as `rejudge_argv` and which scenarios it re-graded); a re-grade never overwrites an earlier one (`-rejudged-<judge>-2`, `-3` …); and a re-grade by the same judge is titled "Criteria re-grade", not "Judge agreement" (the saved S16 and S74 re-grades above carry the old title: they compare criteria versions under one judge, Opus).
 
-**Limits.** Both judges and both answer models are Anthropic; human labels are still 2 of 40. Cells are 5 or 10 runs. S74 to S81 are development scenarios now (their answers have been read twice). The sandbox eval was not run.
+**Limits.** This section runs about a dozen significance tests. None survives at the scenario level, and only run-level tests, which treat correlated runs of one scenario as independent, ever crossed p < 0.05; with this many tests, quote no single p-value alone. Both judges and both answer models are Anthropic; human labels are still 2 of 40. Cells are 5 or 10 runs. S74 to S81 are development scenarios now (their answers have been read twice). The sandbox eval was not run.
 
 ## Unreleased: review fixes (2026-12-10)
 
