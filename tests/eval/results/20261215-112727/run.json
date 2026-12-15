@@ -1,0 +1,45 @@
+{
+  "argv": [
+    "--scenarios",
+    "s74,s75,s76,s77,s78,s79,s80,s81",
+    "--reps",
+    "5",
+    "--model",
+    "claude-sonnet-5-5",
+    "--agent",
+    "claude",
+    "--judge-model",
+    "claude-opus-5-5",
+    "--jobs",
+    "3",
+    "--save-results"
+  ],
+  "agent": "claude",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": "claude-sonnet-5-5",
+  "judge_model": "claude-opus-5-5",
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [
+    "s74",
+    "s75",
+    "s76",
+    "s77",
+    "s78",
+    "s79",
+    "s80",
+    "s81"
+  ],
+  "reps": 5,
+  "trigger": false,
+  "skills_digest": "8bd6d8ed5f42",
+  "commit": "ae42c49f50877b97fe295cf6db91092fc2a4a0bb",
+  "tree_dirty": false,
+  "totals": {
+    "valid": 40,
+    "passed": 37,
+    "invalid": 0
+  }
+}
