@@ -144,6 +144,14 @@ def self_test():
     k = kappa([(True, True)] * 20 + [(False, False)] * 15 + [(True, False)] * 5 + [(False, True)] * 10)
     expect(k is not None and abs(k - 0.4) < 0.001, f"kappa: textbook 20/15/5/10 table is 0.40 ({k})")
     expect(kappa([(True, True)] * 4) is None, "kappa: one class only is undefined")
+    expect(agreement_report({}, "j1", "j1").startswith("## Criteria re-grade: j1"), "same judge: labelled a criteria re-grade")
+    expect(agreement_report({}, "j1", "j2").startswith("## Judge agreement: j1 vs j2"), "two judges: labelled judge agreement")
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "a").mkdir()
+        (Path(tmp) / "a-2").mkdir()
+        expect(free_dir(Path(tmp), "a").name == "a-3", "free_dir skips taken names, never reuses one")
+        expect(free_dir(Path(tmp), "b").name == "b", "free_dir keeps a free name")
+    expect(set(grading_digests()) == {"criteria_digest", "checks_digest"}, "grading digests name criteria and checks")
     self_test_two_part(expect)
     self_test_schedule_and_results(expect)
     print("self-test " + ("passed" if not problems else f"FAILED: {len(problems)} problem(s)"))
@@ -991,7 +999,9 @@ def kappa(pairs):
 
 
 def agreement_report(pairs_by_part, old_judge, new_judge):
-    lines = [f"## Judge agreement: {old_judge or 'original'} vs {new_judge} (judge verdicts only, checks left out)", "",
+    title = (f"## Criteria re-grade: {new_judge}, saved verdicts vs the current criteria" if old_judge == new_judge
+             else f"## Judge agreement: {old_judge or 'original'} vs {new_judge}")
+    lines = [f"{title} (judge verdicts only, checks left out)", "",
              "| part | agree | Cohen's kappa | old pass | new pass |", "|---|---|---|---|---|"]
     for part, pairs in pairs_by_part.items():
         k = kappa(pairs)
@@ -999,6 +1009,21 @@ def agreement_report(pairs_by_part, old_judge, new_judge):
         lines.append(f"| {part} | {rate(agree, len(pairs))} | {'n/a' if k is None else f'{k:.2f}'} "
                      f"| {sum(a for a, _ in pairs)}/{len(pairs)} | {sum(b for _, b in pairs)}/{len(pairs)} |")
     return "\n".join(lines) + "\n"
+
+
+def free_dir(parent, name):
+    """<parent>/<name>, or <name>-2, -3 … if taken: a run or re-grade never overwrites an earlier one."""
+    for n in range(1, 100):
+        path = Path(parent) / (name if n == 1 else f"{name}-{n}")
+        if not path.exists():
+            return path
+    raise UsageError(f"99 directories named {name}* already exist under {parent}")
+
+
+def grading_digests():
+    """First 12 hex digits of the sha256 of the criteria and the checks: which grading rules a run used."""
+    return {key: hashlib.sha256((REPO / rel).read_bytes()).hexdigest()[:12]
+            for key, rel in (("criteria_digest", "tests/README.md"), ("checks_digest", "tests/eval/checks.py"))}
 
 
 def rejudge_one(path, scenarios, criteria, ctx):
@@ -1024,18 +1049,18 @@ def rejudge_one(path, scenarios, criteria, ctx):
     return before, judged
 
 
-def rejudge_dir(args):
-    """Copy a finished run to <dir>-rejudged-<judge>, grade every valid answer again with --judge-model and the
-    current criteria, and report how often the two judges agree. The original directory is not touched."""
+def rejudge_dir(args, argv):
+    """Copy a finished run to <dir>-rejudged-<judge> (-2, -3 … if taken), grade the valid answers again with
+    --judge-model and the current criteria, and report how the verdicts changed. No directory is overwritten."""
     src = Path(args.rejudge).resolve()
     if not (src / "run.json").is_file():
         raise UsageError(f"--rejudge: {args.rejudge} has no run.json")
-    out = src.with_name(f"{src.name}-rejudged-{re.sub(r'[^A-Za-z0-9.]+', '-', args.judge_model)}")
-    shutil.rmtree(out, ignore_errors=True)
+    out = free_dir(src.parent, f"{src.name}-rejudged-{re.sub(r'[^A-Za-z0-9.]+', '-', args.judge_model)}")
     shutil.copytree(src, out)
     meta = json.loads((out / "run.json").read_text())
     old_judge = meta.get("judge_model")
-    meta.update(judge_model=args.judge_model, rejudged_from=src.name, rejudge_agent=AGENT)
+    meta.update(judge_model=args.judge_model, rejudged_from=src.name, rejudge_agent=AGENT, rejudge_argv=argv,
+                rejudged_scenarios=args.scenarios or "all", **grading_digests())
     (out / "run.json").write_text(json.dumps(meta, indent=2))
     keep = {s.strip().lower() for s in args.scenarios.split(",")} if args.scenarios else None
     files = [f for f in sorted(out.glob("s*/rep*.judge.json")) if keep is None or f.parent.name in keep]
@@ -1064,7 +1089,7 @@ def main(argv):
         return self_test()
     if args.rejudge:
         AGENT = args.agent
-        return rejudge_dir(args)
+        return rejudge_dir(args, argv)
     if args.summarize:
         return summarize_dir(args.summarize, args.fail_under, args.save_results, args.scenario_floor)
     baseline_context = read_baseline_context(args.baseline_context)
@@ -1116,15 +1141,8 @@ def main(argv):
         raise UsageError(f"the {AGENT} CLI is not on PATH")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     Path(args.out).resolve().mkdir(parents=True, exist_ok=True)
-    for n in range(1, 100):
-        out = Path(args.out).resolve() / (stamp if n == 1 else f"{stamp}-{n}")
-        try:
-            out.mkdir()
-            break
-        except FileExistsError:
-            continue
-    else:
-        raise UsageError(f"99 run directories named {stamp}* already exist under {args.out}")
+    out = free_dir(Path(args.out).resolve(), stamp)
+    out.mkdir()
     stamp = out.name
     meta = {"argv": argv, "agent": AGENT, "skill_ref": args.skill_ref, "no_skills": args.no_skills, "model": args.model,
             "judge_model": args.judge_model or args.model, "checks": not args.no_checks,
@@ -1132,7 +1150,8 @@ def main(argv):
             "scenarios": [s["id"] for s in scenarios], "reps": args.reps, "trigger": args.trigger,
             "skills_digest": None if args.no_skills else source.digest(),
             "commit": git("rev-parse", args.skill_ref or "HEAD").strip(),
-            "tree_dirty": args.skill_ref is None and bool(git("status", "--porcelain", "--", "skills").strip())}
+            "tree_dirty": args.skill_ref is None and bool(git("status", "--porcelain", "--", "skills").strip()),
+            **grading_digests()}
     (out / "run.json").write_text(json.dumps(meta, indent=2))
     workdir = tempfile.mkdtemp(prefix="paperplane-eval-")
     ctx = {"out": out, "agent": AGENT, "model": args.model, "judge_model": args.judge_model or args.model,
