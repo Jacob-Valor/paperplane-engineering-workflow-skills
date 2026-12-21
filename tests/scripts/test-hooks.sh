@@ -1230,7 +1230,7 @@ expect "guard allows the suggested commit command" 0 guard 'git add -u -- .claud
 nojp="$work/nojp-bin"; mkdir "$nojp"; ln -s "$(command -v cat)" "$nojp/cat"
 bashj='{"tool_name":"Bash","tool_input":{"command":"git push --force"},"cwd":"/tmp"}'
 expect "guard without jq and python3: a Bash call fails closed" 2 bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
-check "guard without jq and python3: message names the missing tools" bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh' 2>&1 | grep -q 'jq or python3'"
+check "guard without python3: message names the missing tool" bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh' 2>&1 | grep -q 'needs python3'"
 expect "guard without jq and python3: an Edit call fails closed" 2 bash -c "printf '%s' '{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"a\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 expect "guard without jq and python3: another tool passes" 0 bash -c "printf '%s' '{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 expect "guard without jq and python3: empty input passes" 0 bash -c "printf '' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
@@ -1446,7 +1446,7 @@ timed "perf: 450 cd commands are cheap (no forks)" 10 0 "$(printf 'cd /tmp; %.0s
 
 # ================================================================ round 3: review findings 3-11
 # --- the guard's own installers run unread (SKILL.md tells agents to run them); --uninstall is refused
-for c in "bash $H/install-git-hook.sh" "bash $H/install-claude-hook.sh --commit" "bash $H/install-omp-hook.sh" "$H/install-git-hook.sh --block-force-push" "cd $H && bash install-git-hook.sh"; do
+for c in "bash $H/install-git-hook.sh" "bash $H/install-claude-hook.sh --commit" "bash $H/install-omp-hook.sh" "$H/install-git-hook.sh --block-force-push" "cd $H && bash install-git-hook.sh" "bash $H/reinstall-hooks.sh"; do
   expect "guard allows the guard's installer: $c" 0 guard "$c" "$feat_wt"
 done
 for c in "bash $H/install-omp-hook.sh --uninstall" "bash $H/install-git-hook.sh --uninstall" "bash $H/install-claude-hook.sh --user --uninstall" "$H/install-claude-hook.sh --uninstall" "bash $H/install-git-hook.sh \$ARG"; do
@@ -1454,6 +1454,8 @@ for c in "bash $H/install-omp-hook.sh --uninstall" "bash $H/install-git-hook.sh 
 done
 fakei="$work/fake-installer"; mkdir -p "$fakei"; printf '#!/bin/sh\ngit push origin main\n' > "$fakei/install-git-hook.sh"
 expect "guard reads an install-git-hook.sh outside its own folder" 2 guard "bash $fakei/install-git-hook.sh" "$feat_wt"
+printf '#!/bin/sh\ngit push origin main\n' > "$fakei/reinstall-hooks.sh"
+expect "guard reads a reinstall-hooks.sh outside its own folder" 2 guard "bash $fakei/reinstall-hooks.sh" "$feat_wt"
 
 # --- a pre-push hook under core.hooksPath is protected like .git/hooks/pre-push
 mkdir -p "$pr/.githooks"; : > "$pr/.githooks/pre-push"
@@ -1705,6 +1707,32 @@ expect "guard blocks a bracketed feature refspec" 2 guard 'git push origin featu
 for c in 'git push origin feature/x' 'cat .GIT/config' 'cat .git/config' 'curl https://API.GITHUB.COM/repos/o/r' 'gh api repos/o/r/pulls/1' 'gh api repos/o/r/pulls/1/MERGE'; do
   expect "guard allows (case/glob/encoding): $c" 0 guard "$c" "$cz"
 done
+
+# The checker reads words the way bash makes them: $'...' escapes (\' does not end the quote), unquoted
+# {a,b} brace expansion, and an alias defined earlier in the same command.
+closed_blocked=(
+  "\$'\\x67it' commit -a -m x"
+  "\$'\\147\\151\\164' add -A"
+  "\$'\\162m' .claude/settings.json"
+  "echo \$'a\\'b'; git push --force"
+  '{git,push,origin,main}'
+  'git {push,} origin main'
+  "alias g='git push --force'
+g"
+  "alias g=git
+g commit -a -m x"
+)
+for c in "${closed_blocked[@]}"; do expect "guard blocks (read like bash): $c" 2 guard "$c" "$R"; done
+closed_allowed=(
+  "echo \$'a\\'b'; git status"
+  'mkdir -p src/{a,b}'
+  "alias ll='ls -l'
+ll"
+  "git commit -m \$'fix(x): a\\n\\nbody'"
+)
+for c in "${closed_allowed[@]}"; do expect "guard allows (read like bash): $c" 0 guard "$c" "$R"; done
+expect "guard: two JSON values in one input fail closed" 2 bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push --force\"}}{\"tool_name\":\"Read\"}' | bash '$H/claude-guard.sh'"
+expect "guard without python3 refuses even a harmless Bash call" 2 bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 
 # @@NEW-TESTS@@
 

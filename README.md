@@ -122,6 +122,10 @@ the checkout holds, so changes under `.claude/` and `.omp/` in a PR need a code 
 refuses printing the GitHub token, curl/wget/httpie writes to the GitHub API, the merge queue, `gh run rerun`,
 and git commands that rewrite its own files.
 
+The guard is a short bash launcher with a Python 3 checker (standard library only) inside the same file, so the
+pinned hash covers all of it. It needs `python3` on the PATH (macOS ships `/usr/bin/python3` with the command line
+tools); without it every Bash, Edit and Write call is refused, never allowed.
+
 The guard is best-effort for a cooperative agent, not a sandbox. It reads the Bash command and the small
 scripts it runs. It refuses a literal protected branch in a push target, but an unreadable `$VAR` or
 `$(...)` target is allowed unless you are on develop, uat or main (blocking every variable blocked normal
