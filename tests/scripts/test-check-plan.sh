@@ -377,8 +377,9 @@ while data[pos:pos + 4] == b"PK\x01\x02":  # central directory entries
             data[pos + 16] ^= 0xFF
         elif mode == "encrypted":
             data[pos + 8] |= 1
-        elif mode == "method":
+        elif mode == "method":  # both headers, as a real file would have: Pythons differ on a mismatch
             struct.pack_into("<H", data, pos + 10, 99)
+            struct.pack_into("<H", data, struct.unpack_from("<I", data, pos + 42)[0] + 8, 99)
     pos += 46 + n + m + k
 open(dst, "wb").write(data)
 PY
@@ -396,7 +397,9 @@ has_err "bad CRC: exception type only" "(BadZipFile)"
 expect "encrypted member" 2 tchk "$work/encrypted.xlsx"
 has_err "encrypted member: exception type only" "(RuntimeError)"
 expect "unknown compression" 2 tchk "$work/method.xlsx"
-has_err "unknown compression: exception type only" "(NotImplementedError)"
+# zipfile raises NotImplementedError, or BadZipFile on Pythons that check the headers first; either is fine
+if grep -qE '\((NotImplementedError|BadZipFile)\)' "$err" && ! grep -q 'xml' "$err"; then pass=$((pass+1)); echo "ok   unknown compression: exception type only"
+else fail=$((fail+1)); echo "FAIL unknown compression: exception type only"; sed 's/^/     /' "$err"; fi
 
 # Keys and long values are never printed (Zq9 marks each key)
 mk key-list 'cells["Lists"] = {"A10": "xoxb-Zq9-1234567890"}; plan["Epics"][0][3] = "Payments"'
