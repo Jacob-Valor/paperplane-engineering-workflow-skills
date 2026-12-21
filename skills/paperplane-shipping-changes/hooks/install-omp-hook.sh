@@ -33,6 +33,7 @@ mkdir -p "$dir" || { echo "cannot create $dir"; exit 1; }
 # Its changed-guard message names the command that reinstalls the hooks from this skill folder (a TS string).
 fix=$(printf 'bash %q' "$src/reinstall-hooks.sh" | sed 's/[\\"]/\\&/g')
 empty='const REINSTALL_HOOKS = "";'
+# shellcheck disable=SC2015 # fail when any step of the chain fails
 ts=$(sed "s/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"$sha\";/" "$src/omp-guard.ts") \
   && case "$ts" in *"const GUARD_SHA256 = \"$sha\";"*) ;; *) false ;; esac \
   && case "$ts" in *"$empty"*) ;; *) false ;; esac \

@@ -139,6 +139,7 @@ if ! $check; then
 
   handled=""
   while IFS= read -r l; do
+    # shellcheck disable=SC2015 # skip the line when it is empty or not rebuildable
     [ -n "$l" ] && rebuildable "$l" || continue
     handled="$handled$l"$'\n'
     waiting=$(manifests_under "$(dirname "$l")" "$files")
@@ -186,6 +187,7 @@ fi
 
 left=$(unmerged)
 while IFS= read -r l; do
+  # shellcheck disable=SC2015 # skip the line when it is empty or not rebuildable
   [ -n "$l" ] && rebuildable "$l" || continue
   pending=$(manifests_under "$(dirname "$l")" "$left")
   if [ -z "$pending" ]; then

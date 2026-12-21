@@ -75,6 +75,7 @@ expect "--check without a merge in progress" 2 bash "$R" --check
 expect "unknown argument" 2 bash "$R" --force
 expect "--check takes no --base" 2 bash "$R" --check --base main
 (cd src && expect "refuses outside the repo root" 2 bash "$R")
+# shellcheck disable=SC2016 # the command substitution runs in the inner bash -c
 check "nothing changed by the refusals" bash -c '[ -z "$(git status --porcelain --untracked-files=no)" ] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null'
 
 # --- the main path: a Ready, approved PR
@@ -94,6 +95,7 @@ check "check: prints commit, pre-push and an explicit push" bash -c "grep -q 'gi
 check "check: drafts the reviewer message for an approved PR" said 'Message for the reviewer'
 check "the script never commits, pushes or marks Ready" bash -c "git rev-parse -q --verify MERGE_HEAD >/dev/null && [ \"\$(git rev-parse origin/feature/x)\" = '$pushed' ] && ! grep -qE '^pr ready 612\$' '$work/gh.log'"
 expect "the printed steps commit and push" 0 commit_and_push
+# shellcheck disable=SC2016 # the command substitution runs in the inner bash -c
 check "origin has the two-parent merge" bash -c '[ "$(git rev-list --parents -n1 origin/feature/x | wc -w | tr -d " ")" = 3 ] && git merge-base --is-ancestor origin/develop origin/feature/x'
 expect "start again: already up to date (exit 3)" 3 bash "$R"
 

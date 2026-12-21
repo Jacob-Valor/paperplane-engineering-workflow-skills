@@ -71,6 +71,7 @@ EOF
 )
 ROOT=(AGENTS.md CLAUDE.md .env.example .github package.json pnpm-lock.yaml app.json src)
 GUARD="$here/skills/paperplane-shipping-changes/hooks/claude-guard.sh"
+# shellcheck disable=SC2016 # $CLAUDE_PROJECT_DIR must stay literal in the settings JSON
 CLAUDE_SETTINGS='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/paperplane-guard.sh\""}]}]}}'
 compliant() {
   rm -f "$FAKE_GH"/*

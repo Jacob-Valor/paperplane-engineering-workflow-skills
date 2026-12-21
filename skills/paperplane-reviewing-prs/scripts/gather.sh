@@ -43,6 +43,7 @@ unavailable() { echo "unavailable: $(printf '%s' "$1" | tr '\n' ' ' | cut -c1-30
 quoted() { printf '%s\n' "$1" | tr -d '\r' | sed 's/^/| /; s/^| $/|/'; }
 
 # The 400-line rule leaves lockfiles out (reviewing.md §1), so the size is also given without them.
+# shellcheck disable=SC2016 # the single-quoted text is a jq program; \(...) is jq interpolation
 meta=$(gh pr view "$pr" -R "$repo" --json number,title,url,author,state,isDraft,baseRefName,headRefName,additions,deletions,changedFiles,files,isCrossRepository,headRepositoryOwner,mergeStateStatus --jq '
   "PR #\(.number) in '"$repo"'",
   "title: \(.title | gsub("[\r\n]+"; " "))",

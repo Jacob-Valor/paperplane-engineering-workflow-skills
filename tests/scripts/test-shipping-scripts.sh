@@ -158,6 +158,7 @@ for f in "$D/SKILL.md" "$D/references/draft-pr.md"; do
      && grep -E 'Exit 3|\*\*3\*\*' "$f" | grep -qiE 'you never set'; then pass=$((pass+1)); echo "ok   exit 3 docs: the person sets the override ($(basename "$f"))"
   else fail=$((fail+1)); echo "FAIL exit 3 docs: say the person installs gitleaks or sets PAPERPLANE_ALLOW_NO_GITLEAKS=1, never the agent ($(basename "$f"))"; fi
 done
+# shellcheck disable=SC2015 # the pass block only increments and echoes; it cannot fail
 grep '\*\*3\*\*' "$D/references/draft-pr.md" | grep -qF 'git show <sha>' && { pass=$((pass+1)); echo "ok   exit 3 docs: a <sha> hit is located with git show"; } \
   || { fail=$((fail+1)); echo "FAIL exit 3 docs: say how to locate a <sha> hit"; }
 
@@ -189,10 +190,12 @@ expect "body: AI-assisted placeholder" 1 bash "$S/check-pr-body.sh" --no-mobile 
 expect "body: empty Risk" 1 bash "$S/check-pr-body.sh" --no-mobile no-risk.md
 sed -e 's/^- iOS: .*/- iOS: pending/' -e 's/^- Android: .*/- Android: not verified yet/' good.md > pending.md
 expect "body: 'pending' / 'not verified yet' device lines, app repo" 1 bash "$S/check-pr-body.sh" --mobile pending.md
+# shellcheck disable=SC2015 # the pass block only increments and echoes; it cannot fail
 grep -q "^NOT DONE: '- iOS:'" /tmp/pp-test-out.$$ && grep -q "^NOT DONE: '- Android:'" /tmp/pp-test-out.$$ \
   && { pass=$((pass+1)); echo "ok   body: names both pending lines"; } || { fail=$((fail+1)); echo "FAIL body: names both pending lines"; sed 's/^/     /' /tmp/pp-test-out.$$; }
 expect "body: pending device lines, backend repo" 0 bash "$S/check-pr-body.sh" --no-mobile pending.md
 expect "body: device lines without a screenshot still pass" 0 bash "$S/check-pr-body.sh" --mobile good.md
+# shellcheck disable=SC2015 # the pass block only increments and echoes; it cannot fail
 grep -q '^WARNING: a mobile change with no screenshot' /tmp/pp-test-out.$$ \
   && { pass=$((pass+1)); echo "ok   body: warns about the missing screenshot"; } || { fail=$((fail+1)); echo "FAIL body: warns about the missing screenshot"; sed 's/^/     /' /tmp/pp-test-out.$$; }
 mkdir -p .github/workflows; printf 'jobs:\n  standard:\n    with:\n      mobile: true\n' > .github/workflows/standard.yml

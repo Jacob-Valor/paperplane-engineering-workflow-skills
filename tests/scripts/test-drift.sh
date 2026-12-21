@@ -127,6 +127,7 @@ echo 'Wait for the deploy preview.' >> "$SKILLS_DIR/paperplane-reviewing-prs/SKI
 expect "job named without 'standard / ' is drift" 1 bash "$C"
 
 setup
+# shellcheck disable=SC2016 # backticks are literal Markdown
 echo 'A red `standard / PR size` blocks.' >> "$SKILLS_DIR/paperplane-reviewing-prs/SKILL.md"
 expect "skill naming a removed job is drift" 1 bash "$C"
 says "drift names the removed job" "^DRIFT +job name +.*'standard / PR size'.*not a job"

@@ -102,7 +102,7 @@ check "no secret is referenced at workflow level" no_pr_secrets_workflow_env
 gitleaks_versions_agree() {
   local v
   v=$(grep -hE '^[ ]*GITLEAKS_VERSION:' .github/workflows/*.yml | awk '{print $2}' | sort -u)
-  [ "$(echo "$v" | wc -l | tr -d ' ')" = 1 ] && [ -n "$v" ] || { bad "GITLEAKS_VERSION differs between workflows: $(echo $v)"; return 1; }
+  [ "$(echo "$v" | wc -l | tr -d ' ')" = 1 ] && [ -n "$v" ] || { bad "GITLEAKS_VERSION differs between workflows: ${v//$'\n'/ }"; return 1; }
   grep -hoE 'GITLEAKS_SHA256_[A-Z0-9_]+: [0-9a-f]{64}$' .github/workflows/*.yml | grep -q . || { bad "no 64-hex gitleaks hash"; return 1; }
   ! grep -rn 'brew install' .github/workflows >/dev/null || { bad "unpinned brew install in a workflow"; return 1; }
 }

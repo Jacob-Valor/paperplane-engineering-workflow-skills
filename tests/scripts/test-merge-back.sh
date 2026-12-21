@@ -191,10 +191,12 @@ check  "conflict: comment is on the develop PR" "$cf" "$F/comment-$dev_n.md"
 expect "conflict: comment warns off the web editor" 0 grep -q 'Do not resolve the conflicts in the GitHub web editor' "$cf"
 expect "conflict: comment names the merge-back branch" 0 grep -q 'chore/merge-back-prod-2026.11.01' "$cf"
 
+# shellcheck disable=SC2016 # $1/$2 expand in the inner bash -c
 expect "bad tag: refused" 2 env TAG='prod-x;rm' bash -c 'cd "$1" && bash "$2"' _ "$run" "$S"
 expect "unknown tag: refused" 2 merge_back prod-1999.01.01
 has    "unknown tag: says so" "tag prod-1999.01.01 not found"
 
+# shellcheck disable=SC2016 # awk program and a literal '${{' search string
 runexpr=$(awk '
   /^[[:space:]]*(- )?run:/ { match($0, /^[[:space:]]*/); ind = RLENGTH; print; inrun = 1; next }
   inrun { match($0, /^[[:space:]]*/); if ($0 ~ /^[[:space:]]*$/ || RLENGTH > ind) { print; next }; inrun = 0 }
@@ -206,6 +208,7 @@ expect "workflow: one concurrency group per repo" 0 grep -qE '^  group: paperpla
 expect "workflow: queued runs are not cancelled" 0 grep -qE '^  cancel-in-progress: false$' "$W"
 expect "workflow: least privilege" 0 grep -qE '^  pull-requests: write$' "$W"
 expect "workflow: no credentials left in the clone" 0 grep -qE '^ +persist-credentials: false$' "$W"
+# shellcheck disable=SC2016 # literal GitHub Actions expression
 expect "workflow: checks out the default branch, not the tag" 0 grep -qF 'ref: ${{ github.event.repository.default_branch }}' "$W"
 
 echo "$pass passed, $fail failed"

@@ -42,9 +42,11 @@ fi
 fail=0
 section() { printf '%s' "$BODY" | awk -v h="## $1" 'index($0,h)==1{f=1;next} /^## /{f=0} f' | sed -e 's/<!--.*-->//g' -e '/^[[:space:]]*$/d'; }
 
-[ -n "$(section 'How I verified it' | grep -vE '^- (Commands|iOS|Android|Screenshots):[[:space:]]*$')" ] \
+# >/dev/null, not -q: under pipefail an early grep exit could SIGPIPE the producer and fail the pipeline
+section 'How I verified it' | grep -vE '^- (Commands|iOS|Android|Screenshots):[[:space:]]*$' >/dev/null \
   || { echo "MISSING: 'How I verified it' is empty"; fail=1; }
 [ -n "$(section 'Risk')" ] || { echo "MISSING: 'Risk' is empty"; fail=1; }
+# shellcheck disable=SC2015 # report when either test fails; the || must cover both
 printf '%s' "$BODY" | grep -Eq '^AI-assisted: *(yes|no)' && ! printf '%s' "$BODY" | grep -Eq '^AI-assisted: *yes */ *no' \
   || { echo "MISSING: 'AI-assisted: yes' or 'AI-assisted: no' line (the template placeholder does not count)"; fail=1; }
 
