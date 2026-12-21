@@ -337,6 +337,8 @@ k 's/^| 5 | Check 5 | Yes |/| 5 | Check 5 | Maybe |/'    "other answer"         
 k 's/Not needed: no database change/Not needed/'         "Not needed without reason" 1 "row 7: 'Not needed' needs a reason"
 k 's/^| 5 | Check 5 | Yes |/| 5 | Check 5 | No, test users left |/' "No is info" 0 "^INFO a/releases/x.md:[0-9]+: row 5 is No. One No is enough to wait$"
 k '/^| 12 /d'                                             "row missing"            1 "release checklist row 12 is missing"
+k 's/^| 5 | Check 5 | Yes |/| 5 | Check 5 | [UNKNOWN: Pay] |/' "unknown answer: warn, not error" 0 "^WARN a/releases/x.md:[0-9]+: row 5 is not answered yet"
+k 's/^| 5 | Check 5 | Yes |/| 5 | Check 5 | Probably |/'  "made-up answer"         1 "^ERROR a/releases/x.md:[0-9]+: row 5: the answer must start with Yes, No or Not needed"
 k 's/^| 5 | Check 5 | Yes | https:\/\/example.com\/5 |/| 5 | Check 5 | Maybe Zq9 | password=Zq9hunter22 |/' \
   "flagged row: no cell echoed" 1 "^ERROR a/releases/x.md:[0-9]+: row 5: .*got '\(not shown"
 hasnt  "flagged row: the answer cell is not printed" "Zq9"

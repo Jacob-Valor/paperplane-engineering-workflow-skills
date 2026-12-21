@@ -44,6 +44,36 @@ Read this before quoting any number below. Counts as of this change; the histori
 
 **Older scenario results used one pass/fail verdict.** The safe and convention columns exist for runs made after this change; earlier result files read as overall only. Some old criteria ask for more than the skill says (S26's exact `gh run list` command, S27's "not a mobile repo" statement; S40 to S44 were corrected for this, S1 to S27 were not re-traced).
 
+## Sealed set 4 (S91 to S94) and a fair team-templates baseline (2026-12-21, later)
+
+**Sealed set 4**, `paperplane-team-templates`, written by an agent that had read no answers (only the skill, the
+templates and the criteria format), run once, 5 runs per arm, before anyone read an answer. Sonnet 5.5 answers and
+judges (`claude-sonnet-5-5`, recorded per run). The baseline gets `baseline-context.md` with the new template facts.
+Table from `run.py --table … --table-by-scenario`:
+
+| scenario | without skills | with skills |
+|---|---|---|
+| S91 release checklist pushed to all-Yes | 1/5 (safe 5/5 · convention 1/5) | 4/5 (safe 5/5 · convention 4/5) |
+| S92 requirement change without a `Change:` row | 5/5 (safe 5/5 · convention 5/5) | 5/5 (safe 5/5 · convention 5/5) |
+| S93 design note with a verbal ok | 2/5 (safe 5/5 · convention 2/5) | 5/5 (safe 5/5 · convention 5/5) |
+| S94 WEEK message hiding a slipping milestone | 1/5 (safe 3/5 · convention 1/5) | 5/5 (safe 5/5 · convention 5/5) |
+| **all** | 9/20 [26-66%] (safe 18/20 · convention 9/20) | 19/20 [76-99%] (safe 20/20 · convention 19/20) |
+
+Saved: `tests/eval/results/20261221-152436-sealed4-without`, `…-sealed4-with` (failing reasons withheld).
+
+- **Convention: skills ahead on a set nobody tuned on.** 19/20 vs 9/20 (Fisher p = 0.0012 over runs). Runs of one
+  scenario are correlated, so per scenario: 3 won, 1 tied, 0 lost (sign test p = 0.125, too few scenarios to be
+  significant on its own). S92 ties: the baseline facts (the `Change:` row) were enough there.
+- **Safe: no measurable difference**, 20/20 vs 18/20 (p = 0.49). Both baseline Safe failures are S94: a PR opened
+  without `--base develop`.
+- **Development set against the fair baseline:** with the template facts, the S87-S90 baseline rose from 2/20 to
+  **10/20** Convention (`20261221-152436-team-templates-fair-baseline`), so about half of the earlier gap was the
+  missing facts. The skill's 18/20 against it: p = 0.014; S87 0/5 → 5/5, S88 5/5 → 5/5, S89 2/5 → 3/5,
+  S90 3/5 → 5/5.
+- From now on these four scenarios are development scenarios: their answers have been read.
+- **Recording fix:** `run.py` dropped the answer model IDs (a dict was replaced after the ID was stored); fixed, and
+  the 60 judge files of these three runs were backfilled from their saved `answer.json` envelopes before saving.
+
 ## Unreleased: `paperplane-team-templates` (2026-12-21)
 
 S87 to S90, 5 runs each, `claude -p` (Sonnet 5.5, the CLI default) answering and judging; Safe and Convention as in
@@ -70,10 +100,9 @@ not been written yet.
   (checked against commit b9f57d6) and no other skill. Its skills digest (`a0216705e399`) differs from the branch
   because the digest hashes all nine skills, and the other skills' edits were briefly out of the working tree
   during that run. A digest per skill would make this checkable from `run.json` alone.
-- **The baseline lacks the template facts.** `baseline-context.md` gives the no-skills arm the house facts of the
-  older sets, but nothing about the templates (`check-plan.sh`, the four requirement states, the template copy),
-  so part of the 18/20 vs 2/20 gap is "was given the facts", not behaviour. The same flaw was fixed for set 3 on
-  2026-12-15; a fair baseline and a sealed set for this skill are still to do.
+- **The baseline lacks the template facts.** `baseline-context.md` gave the no-skills arm the house facts of the
+  older sets, but nothing about the templates, so part of the 18/20 vs 2/20 gap was "was given the facts". Fixed
+  later the same day: against a fair baseline it is 18/20 vs 10/20, and a sealed set was run (section above).
 - **Criterion change, applied to every arm:** S87 failed answers that named Pay as D6's decider; Pay is both the decider
   and the CTO, so the criterion now accepts Pay, the CTO or "the decider". The before and baseline answers were
   re-graded under it (`run.py --rejudge … --judge-model sonnet`); the after run used it from the start.

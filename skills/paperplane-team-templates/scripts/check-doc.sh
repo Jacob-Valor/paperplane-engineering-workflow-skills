@@ -380,6 +380,9 @@ if t == 9:
                     add("ERROR", ln, "row %s: 'Not needed' needs a reason after it" % no)
             elif re.match(r"No\b", a, re.I):
                 add("INFO", ln, "row %s is No. One No is enough to wait" % no)
+            elif re.match(r"\[UNKNOWN\b", a, re.I):
+                # AI-RULES rule 3: never invent an answer; an open check means the release waits for a person.
+                add("WARN", ln, "row %s is not answered yet ([UNKNOWN]); a person answers it before the CTO decides" % no)
             elif not re.match(r"Yes\b", a, re.I):
                 add("ERROR", ln, "row %s: the answer must start with Yes, No or Not needed (got %s)"
                     % (no, shown(a, ln)))
