@@ -18,6 +18,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GUARD_SHA256 = "";
+// install-omp-hook.sh writes the command that reinstalls the hooks from its skill folder here; the committed
+// adapter (install-claude-hook.sh --commit) leaves it empty, as teammates' skill folders differ.
+const REINSTALL_HOOKS = "";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -65,7 +68,10 @@ export default function paperplaneGuard(pi: HookApi): void {
     try {
       const bytes = readFileSync(guard);
       if (createHash("sha256").update(bytes).digest("hex") !== GUARD_SHA256) {
-        return { block: true, reason: `paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked. If it is a reviewed guard update, re-run the installer (or pull the updated .omp/hooks/pre/paperplane-guard.ts) and restart omp: ${guard}` };
+        const fix = REINSTALL_HOOKS
+          ? `${REINSTALL_HOOKS} and restart the session`
+          : "bash <skills>/paperplane-shipping-changes/hooks/reinstall-hooks.sh in this repo (or pull the updated .omp/hooks/pre/paperplane-guard.ts) and restart the session";
+        return { block: true, reason: `paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked. If it is a reviewed guard update, re-run the installer (or pull the updated .omp/hooks/pre/paperplane-guard.ts) and restart omp: ${guard}. To install it: ${fix}` };
       }
       text = bytes.toString("utf8");
     } catch (err) {

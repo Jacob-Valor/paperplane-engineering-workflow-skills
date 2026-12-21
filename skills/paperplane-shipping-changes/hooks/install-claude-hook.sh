@@ -11,14 +11,14 @@
 # Keeps every other setting. Running it again does not add a second entry.
 # The installed command fails closed: if the guard script is missing or moved, its SHA-256 is not the one
 # pinned in the command at install time (a checkout, pull or edit changed it), or it exits with anything
-# but 0 (allow) or 2 (block), it exits 2 (block). After a reviewed guard update, run this again (or, for
-# --commit, pull the updated .claude/settings.json) and restart the session.
+# but 0 (allow) or 2 (block), it exits 2 (block). After a reviewed guard update (pnpm dlx skills update -g),
+# run hooks/reinstall-hooks.sh (or, for --commit, pull the updated .claude/settings.json) and restart.
 # --uninstall removes only the paperplane guard entries (and the --commit copy).
 # Exit codes: 0 done · 1 settings file unreadable or not writable ·
 #             2 usage error, not in a git repo, neither jq nor python3, or neither sha256sum nor shasum
 set -uo pipefail
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 scope=project
 uninstall=0
 for arg in "$@"; do
@@ -45,8 +45,16 @@ sha=${sha%% *}
 # cannot change between the check and the run. Plain POSIX sh: Claude Code may run it with dash.
 missing_msg='paperplane guard missing; refusing to run unchecked (re-run install-claude-hook.sh)'
 changed_msg='paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked. If it is a reviewed guard update, re-run install-claude-hook.sh (or pull the updated .claude/settings.json) and restart the session'
-# shellcheck disable=SC2016  # expanded by the shell that runs the hook
-run='g=$(cat -- "$f"; echo x); g=${g%x}; h=$(printf %s "$g" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; }); [ "${h%% *}" = "$p" ] || { echo "'"$changed_msg"': $f" >&2; exit 2; }; bash -c "$g" "$f" || { s=$?; [ "$s" -eq 2 ] || echo "paperplane guard failed (exit $s); refusing to run the call unchecked" >&2; exit 2; }'
+# The changed-guard message ends with the command that reinstalls every hook from this skill folder. It sits
+# inside the hook's echo "...", so \ " $ ` are escaped; printf %q keeps the path one shell word.
+dq() { printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'; }
+reinstall="$(dirname "$guard")/reinstall-hooks.sh"
+fix=$(dq "bash $(printf '%q' "$reinstall")")
+run_for() { # run_for <escaped text appended to the changed-guard message>
+  # shellcheck disable=SC2016  # expanded by the shell that runs the hook
+  printf '%s' 'g=$(cat -- "$f"; echo x); g=${g%x}; h=$(printf %s "$g" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; }); [ "${h%% *}" = "$p" ] || { echo "'"$changed_msg"': $f. '"$1"'" >&2; exit 2; }; bash -c "$g" "$f" || { s=$?; [ "$s" -eq 2 ] || echo "paperplane guard failed (exit $s); refusing to run the call unchecked" >&2; exit 2; }'
+}
+run=$(run_for "To install it: $fix and restart the session")
 command="f=$(printf '%q' "$guard"); p=$sha; [ -f \"\$f\" ] || { echo \"$missing_msg: \$f\" >&2; exit 2; }; $run"
 
 if [ "$scope" = user ]; then
@@ -60,6 +68,12 @@ if [ "$scope" = commit ]; then
   file="$root/.claude/settings.json"
   vendored="$root/.claude/hooks/paperplane-guard.sh"
   omp_hook="$root/.omp/hooks/pre/paperplane-guard.ts"
+  # Teammates run this command too: a skills folder under $HOME is named from their $HOME.
+  # shellcheck disable=SC2016  # $HOME is expanded by the hook, on the teammate's machine
+  case "$reinstall" in
+    "${HOME:-/nonexistent}"/*) fix=$(dq "bash ")'$HOME'$(dq "$(printf '%q' "${reinstall#"$HOME"}")") ;;
+  esac
+  run=$(run_for "To install it: $fix in this repo (or pull the updated .claude/settings.json) and restart the session")
   # shellcheck disable=SC2016  # Claude Code expands $CLAUDE_PROJECT_DIR when it runs the hook
   command='f="$CLAUDE_PROJECT_DIR/.claude/hooks/paperplane-guard.sh"; p='"$sha"'; [ -f "$f" ] || { echo "'"$missing_msg"': $f" >&2; exit 2; }; '"$run"
 fi

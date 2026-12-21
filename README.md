@@ -102,6 +102,10 @@ bash <skills>/paperplane-shipping-changes/hooks/install-claude-hook.sh --commit
 
 # omp, once per machine (omp doesn't run Claude Code hooks): the same guard as an omp hook.
 bash <skills>/paperplane-shipping-changes/hooks/install-omp-hook.sh
+
+# After updating the skills (pnpm dlx skills update -g): refresh every hook installed on this machine
+# and in the current repo, with the same scopes. --dry-run shows what it would do.
+bash <skills>/paperplane-shipping-changes/hooks/reinstall-hooks.sh
 ```
 
 All installers have `--uninstall`. `git push --no-verify` skips the git hook; the skills forbid it,
@@ -112,7 +116,8 @@ Other agents (Codex, Cursor) get only the git pre-push hook and the server-side 
 The installed hook command pins the guard's SHA-256. If a checkout, pull or edit changes the guard file, every
 call is blocked with "the guard file changed" until you re-run the installer (for a committed guard: pull the
 updated `.claude/settings.json`) and restart Claude Code or omp. After updating the skills, run
-`install-claude-hook.sh` (and `install-omp-hook.sh`) again. A new session loads whatever `.claude/settings.json`
+`reinstall-hooks.sh` from each repo that has hooks installed: it re-runs only the installers for hooks already
+installed, and the block message prints the exact command. A new session loads whatever `.claude/settings.json`
 the checkout holds, so changes under `.claude/` and `.omp/` in a PR need a code owner's review. The guard also
 refuses printing the GitHub token, curl/wget/httpie writes to the GitHub API, the merge queue, `gh run rerun`,
 and git commands that rewrite its own files.
@@ -263,6 +268,10 @@ From a local checkout of this folder:
 ```bash
 pnpm dlx skills add . -g --skill '*'
 ```
+
+## License
+
+Proprietary, all rights reserved; see [LICENSE](LICENSE). The repo is public for reading and evaluation.
 
 ## Changing a skill
 
