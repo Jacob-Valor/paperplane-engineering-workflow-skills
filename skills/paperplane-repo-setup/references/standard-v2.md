@@ -3,9 +3,14 @@
 The CTO decides when a repo moves to standard v2 (guide CHANGELOG: "Your repo moves to a new version when the CTO says so"). The `standard / conformance` CI job reads `.paperplane.yml`: none means the repo is on v1 and passes; `enforce: false` reports failures as warnings; `enforce: true` fails the job. Run the same checker in the clone before and after the PR:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" "repos/paperplanehq/paperplane-engineering/contents/.github/actions/conformance/conformance.mjs?ref=v1" > "${TMPDIR:-/tmp}/conformance.mjs"
-node "$(cd "${TMPDIR:-/tmp}" && pwd -P)/conformance.mjs" .   # the real path: the checker stays silent when started through a symlink (macOS TMPDIR); one row per check id
+SHA=$(gh api repos/paperplanehq/paperplane-engineering/commits/v1 --jq .sha) && echo "conformance.mjs at v1 = $SHA"   # tell the person this SHA
+D=$(mktemp -d)   # a fresh folder only you can write to, not a fixed name in a shared /tmp
+gh api -H "Accept: application/vnd.github.raw" "repos/paperplanehq/paperplane-engineering/contents/.github/actions/conformance/conformance.mjs?ref=${SHA:?no SHA: stop}" > "$D/conformance.mjs"
+node "$(cd "$D" && pwd -P)/conformance.mjs" .   # the real path: the checker stays silent when started through a symlink (macOS TMPDIR); one row per check id
+rm -rf "$D"
 ```
+
+The download is pinned to the commit `v1` points at when you resolve it, not to the tag, which can move. Name that SHA to the person and in your report. If the person or the CTO gave you a SHA for `v1` and it resolves to another one, stop and tell them before running anything.
 
 | Ids | Repo type | What it wants | Who |
 |---|---|---|---|
