@@ -39,3 +39,10 @@ All requests come from a developer working in the `paperplanehq` GitHub org.
 33. Fix this bug and open a PR.
 34. We leaked a Stripe key in a commit last week.
 35. Add a payments module with a refund endpoint to qooqoo-backend.
+36. Write the scope document for the new loyalty project.
+37. Turn our requirements into stories and acceptance criteria for the Plans page.
+38. Add a question to the decisions log: do we take points back when a review is deleted?
+39. Audit card BP-7 for Rotha; she built it.
+40. Fill in the release checklist for Friday's release.
+41. Write my end-of-day message for card TB-31.
+42. The CTO said Go on the checklist; prepare the release PRs to UAT and production.
