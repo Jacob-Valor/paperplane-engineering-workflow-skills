@@ -1689,6 +1689,23 @@ sec_allowed=(
 )
 for c in "${sec_allowed[@]}"; do expect "guard allows: $c" 0 guard "$c" "$R"; done
 
+# Glob refspecs, case-insensitive protected paths, API host case and %-encoded endpoints.
+cz="$work/casey"; git init -q "$cz"; git -C "$cz" switch -qc feature/x 2>/dev/null
+: > "$cz/main"; : > "$cz/develop"; : > "$cz/x"
+for c in 'git push origin ma[i]n' 'git push origin feature/x:develo?' 'git push origin develo[p]' 'git push origin HEAD:mai?' \
+  'printf "[core]\n\thooksPath = /nonexistent\n" >> .GIT/config' 'echo x >> .git/CONFIG' 'echo {} > .CLAUDE/settings.json' \
+  'rm -rf .Claude' 'rm -rf .OMP' 'rm -rf .Git/hooks' 'cp x .CLAUDE/hooks/paperplane-guard.sh' 'cp x .claude/HOOKS/paperplane-guard.sh' \
+  'curl -XPUT https://API.GITHUB.COM/repos/o/r/pulls/1/merge' 'curl -X PUT https://API.GitHub.com/repos/o/r/pulls/1/merge' \
+  'gh api repos/o/r/pulls/1/mer%67e -X PUT' 'gh api repos/o/r/pulls/1/%6D%65rge -X PUT' 'gh api repos/o/r/pulls/1/MERGE -X PUT' \
+  'gh api -X POST repos/o/r/actions/runs/1/RERUN' 'gh api -X POST https://API.GITHUB.COM/repos/o/r/dispatches'; do
+  expect "guard blocks (case/glob/encoding): $c" 2 guard "$c" "$cz"
+done
+# A literal [ ] ? in a branch name is not a valid git ref anyway, so feature/fix-[1] is refused too.
+expect "guard blocks a bracketed feature refspec" 2 guard 'git push origin feature/fix-[1]' "$cz"
+for c in 'git push origin feature/x' 'cat .GIT/config' 'cat .git/config' 'curl https://API.GITHUB.COM/repos/o/r' 'gh api repos/o/r/pulls/1' 'gh api repos/o/r/pulls/1/MERGE'; do
+  expect "guard allows (case/glob/encoding): $c" 0 guard "$c" "$cz"
+done
+
 # @@NEW-TESTS@@
 
 echo "$pass passed, $fail failed"

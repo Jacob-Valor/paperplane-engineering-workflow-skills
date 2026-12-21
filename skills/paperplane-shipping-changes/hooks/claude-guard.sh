@@ -191,7 +191,7 @@ R_CLEANX="git clean -x/-X also deletes ignored files such as .claude/settings.lo
 R_PNPM="this repo uses pnpm (pnpm-lock.yaml); use pnpm install, pnpm add or pnpm dlx instead"
 R_GITCONFIG="core.hooksPath, alias.* (\"!\" shell aliases above all), paperplane.* and GIT_CONFIG_*/GIT_DIR/GIT_EXEC_PATH skip the repo's hooks or hide the real command; run plain git"
 R_PLUMBING="git send-pack skips the pre-push hook; use git push"
-R_REFSPEC="refspecs with wildcards, {braces} or \$'...' can reach develop/uat/main; name the branch"
+R_REFSPEC="refspecs with wildcards (* ? [...]), {braces} or \$'...' can reach develop/uat/main; name the branch"
 R_GHEXT="gh aliases and extensions hide or run other commands; use plain gh"
 R_GHFILE="gh api graphql with query=@file or --input hides the mutation; put the query inline"
 R_DYNPUSH="name the branch literally: the guard cannot see what \$VAR, \${...} or \$(...) holds, and the branch you are on is develop/uat/main (or unknown here) or xargs feeds the refs"
@@ -322,6 +322,7 @@ prot_add parent "${self_dir%/*}"
 [ "${self_file##*/}" = claude-guard.sh ] && prot_add tree "${self_dir%/*}/scripts" # the skill: hooks/ and scripts/
 omp_agent=${PI_CODING_AGENT_DIR:-${HOME:+$HOME/.omp/agent}}
 if [ -n "$omp_agent" ]; then prot_add tree "$omp_agent/hooks/pre"; prot_add parent "$omp_agent/hooks"; prot_add parent "$omp_agent"; fi
+# shellcheck disable=SC2329 # called through nc_run
 prot_self() { # prot_self <absolute path> <dir 0|1>: inside a folder that holds the guard
   local rest=$PROT_TREES d
   while [ -n "$rest" ]; do
@@ -389,7 +390,7 @@ cur_branch() { # sets CB to the branch HEAD is on; "?" when an earlier part of t
 check_refspec() {
   local r=$1 dst
   case "$r" in +*) block "$R_FORCE"; return ;; esac
-  case "$r" in *'*'*|*'{'*) block "$R_REFSPEC"; return ;; esac
+  case "$r" in *'*'*|*'?'*|*'['*|*'{'*) block "$R_REFSPEC"; return ;; esac # the shell (or git) globs ma[i]n, develo? to a protected ref
   [ "$r" = : ] && { block "$R_ALLBRANCHES"; return; } # matching branches, develop included
   case "$r" in *:*) dst=${r##*:} ;; *) dst=$r ;; esac
   case "$dst" in HEAD|@) cur_branch; dst=$CB; [ "$dst" = '?' ] && { block "$R_PROTECTED"; return; } ;; esac # pushes the branch you are on
@@ -941,9 +942,32 @@ gql_review_ok() { # gql_review_ok <graphql text>: every addPullRequestReview/sub
 }
 
 gh_api_url() { # gh_api_url <word>: names the GitHub API (api.github.com, uploads.github.com, GHE /api/v3 or /api/graphql)
+  nc_run gh_api_url_cs "$1" # hosts and schemes are case-insensitive: https://API.GitHub.com
+}
+# shellcheck disable=SC2329 # called through nc_run
+gh_api_url_cs() {
   case "$1" in *api.github.com*|*uploads.github.com*|*/api/v3|*/api/v3/*|*/api/v3\?*|*/api/graphql*) return 0 ;; esac
   return 1
 }
+url_norm() { # url_norm <word>: sets UN to the word lower-cased with %XX decoded (GitHub routes mer%67e and MERGE as merge)
+  local s=$1 o="" c i=0 n=${#1} h
+  UN=$s
+  case "$s" in *[A-Z%]*) ;; *) return 0 ;; esac
+  [ "$n" -le 4096 ] || return 0
+  while [ "$i" -lt "$n" ]; do
+    c=${s:i:1}
+    case "$c" in
+      %) h=${s:i+1:2}
+        case "$h" in [0-9A-Fa-f][0-9A-Fa-f]) printf -v c '%b' "\\x$h"; i=$((i+2)) ;; esac ;;
+    esac
+    case "$c" in
+      [A-Z]) h=${UPPER%%"$c"*}; c=${LOWER:${#h}:1} ;;
+    esac
+    o+=$c; i=$((i+1))
+  done
+  UN=$o
+}
+UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ LOWER=abcdefghijklmnopqrstuvwxyz
 check_http() { # check_http <curl|wget|http|https|xh|xhs> <args>: a write to the GitHub API outside gh
   local name=$1 a api=0 write=0 get=0 m="" j ch pos=0
   shift
@@ -1077,7 +1101,7 @@ check_gh() {
           -H|--header|-q|--jq|-t|--template|--cache|--hostname|-p|--preview) valskip=1 ;;
         esac
         case "$fv" in branch=*) cbset=1; cbr=${fv#branch=} ;; esac # the contents API's target branch
-        n=${a%%\?*} # repos/o/r/pulls/1/merge?merge_method=squash and .../merge/ are the merge endpoint
+        url_norm "$a"; n=${UN%%\?*} # repos/o/r/pulls/1/merge?merge_method=squash, .../merge/, MER%47E are the merge endpoint
         while [ "${n%/}" != "$n" ]; do n=${n%/}; done
         if [ "$isval" -eq 0 ]; then
           case "$a" in -*|api) ;; *) [ -n "$ep" ] || ep=$n ;; esac
@@ -1092,7 +1116,7 @@ check_gh() {
         esac
         case "$n" in */merge|*/merges) merge_ep=1 ;; esac
         case "$a" in *APPROVE*) approve=1 ;; esac
-        case "$a" in */reviews*|*PullRequestReview*) review=1 ;; esac
+        case "$UN" in */reviews*|*pullrequestreview*) review=1 ;; esac
       done
       case "$method" in [Gg][Ee][Tt]) fields=0 ;; ?*) fields=1 ;; esac
       [ "$graphql" -eq 1 ] && [ "$hidden" -eq 1 ] && ! case "$method" in [Gg][Ee][Tt]) true ;; *) false ;; esac && { block "$R_GHFILE"; return; }
@@ -1221,7 +1245,18 @@ check_find() { # find ... -exec <command> ... ;|+ : check each embedded command
   return 0
 }
 
+nc_run() { # nc_run <fn> <args>: fn with case-insensitive matching (APFS/NTFS: .GIT/config is .git/config)
+  local r
+  if shopt -q nocasematch; then "$@"; return; fi
+  shopt -s nocasematch; "$@"; r=$?; shopt -u nocasematch
+  return "$r"
+}
+
 prot_lit() { # prot_lit <path> [dir]: a guard/settings/hook file (or, with dir=1, a directory holding them)
+  nc_run prot_lit_cs "$@"
+}
+# shellcheck disable=SC2329 # called through nc_run
+prot_lit_cs() {
   local p=$1
   while :; do
     case "$p" in *//*) p=${p//\/\//\/} ;; */./*) p=${p//\/.\//\/} ;; *) break ;; esac
@@ -1247,6 +1282,10 @@ prot_lit() { # prot_lit <path> [dir]: a guard/settings/hook file (or, with dir=1
 }
 
 is_prot() { # is_prot <path> [dir]: does this argument name (or glob to) a protected file
+  nc_run is_prot_cs "$@"
+}
+# shellcheck disable=SC2329 # called through nc_run
+is_prot_cs() {
   local p=$1 abs m
   case "$p" in ''|-*) return 1 ;; esac
   case "$p" in *"$SOH"*|*"$STX"*|*"$ETX"*) prot_lit "$p" "${2:-0}"; return ;; esac # "$DIR/.claude/settings.json": judge the part we can read
@@ -1272,10 +1311,17 @@ EOF
 }
 
 pat_prot() { # a find -name/-path pattern that can match a guard, settings or hook file
+  nc_run pat_prot_cs "$1"
+}
+# shellcheck disable=SC2329 # called through nc_run
+pat_prot_cs() {
   case "${1##*/}" in settings.json|settings.local.json|paperplane-guard.*|pre-push|*guard*|*settings*|*pre-push*) return 0 ;; esac
   case "$1" in *.claude*|*.husky*|*.omp*|*/.git/hooks*|.git/hooks*) return 0 ;; esac
   return 1
 }
+
+# shellcheck disable=SC2329 # called through nc_run
+case_prot_text() { case "$1" in *.claude*|*.husky*|*.omp*|*.git/*) return 0 ;; esac; return 1; }
 
 check_self() { # check_self <command> <args...>: commands that remove or rewrite the guard and its settings
   local name=$1 a last="" tdir="" tnext=0 continue_chk=0 any=0 inpl=0 plus=0 minus=0 del=0 dd=0 prev=""
@@ -1716,10 +1762,7 @@ too_big() {
   if [[ $t =~ (^|[^[:alnum:]_-])(git|gh)([^[:alnum:]_-]|$) ]]; then
     block "command too large to check; split it (it names git or gh)"
   else
-    case "$t" in
-      *.claude*|*.husky*|*.omp*|*.git/*) block "command too large to check; split it (it names a protected path)" ;;
-      *) HALT=1 ;;
-    esac
+    if nc_run case_prot_text "$t"; then block "command too large to check; split it (it names a protected path)"; else HALT=1; fi
   fi
 }
 
