@@ -96,6 +96,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     written=1
   fi
 done <"$src" >"$tmp" || { rm -f "$tmp"; echo "cannot write $hook"; exit 1; }
+# shellcheck disable=SC2015 # clean up and fail when either chmod or mv fails
 chmod +x "$tmp" && mv "$tmp" "$hook" || { rm -f "$tmp"; echo "cannot write $hook"; exit 1; }
 echo "installed $hook (skill: $skill_dir)"
 if [ "$block_force" -eq 1 ]; then

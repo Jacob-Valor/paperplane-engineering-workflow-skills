@@ -88,6 +88,7 @@ fi
 # An entry is ours when its command runs paperplane-shipping-changes/hooks/claude-guard.sh or the
 # --commit copy .claude/hooks/paperplane-guard.sh, or carries the missing-guard message (a guard installed
 # from another folder): a stale entry with an old pinned hash would otherwise block every call.
+# shellcheck disable=SC2016 # jq program; $-names are jq variables
 jq_prog='
 def ours: (.command? // "") | type == "string" and test("paperplane-shipping-changes/hooks/claude-guard\\.sh|\\.claude/hooks/paperplane-guard\\.sh|paperplane guard missing; refusing to run unchecked");
 def strip:
@@ -141,6 +142,7 @@ elif command -v python3 >/dev/null 2>&1; then
 else
   echo "needs jq or python3 to edit $file"; exit 2
 fi
+# shellcheck disable=SC2181 # $? is the status of whichever branch's assignment ran above
 [ $? -eq 0 ] && [ -n "$updated" ] || { echo "cannot parse $file as JSON; fix it by hand, it was not changed"; exit 1; }
 
 mkdir -p "$(dirname "$file")" || { echo "cannot create $(dirname "$file")"; exit 1; }
@@ -148,14 +150,17 @@ if [ -L "$file" ]; then  # keep a symlinked settings file (dotfiles): write thro
   printf '%s\n' "$updated" >"$file" || { echo "cannot write $file"; exit 1; }
 else
   tmp="$file.tmp.$$"
+  # shellcheck disable=SC2015 # clean up and fail when either the write or the move fails
   printf '%s\n' "$updated" >"$tmp" && mv "$tmp" "$file" || { rm -f "$tmp"; echo "cannot write $file"; exit 1; }
 fi
 if [ "$scope" = commit ]; then
   if [ "$uninstall" -eq 1 ]; then
     rm -f "$vendored" "$omp_hook" || { echo "cannot remove $vendored or $omp_hook"; exit 1; }
   else
+    # shellcheck disable=SC2015 # fail when any step of the chain fails
     mkdir -p "$(dirname "$vendored")" && cat "$guard" >"$vendored" || { echo "cannot write $vendored"; exit 1; }
     # the omp adapter with the same hash pinned
+    # shellcheck disable=SC2015 # fail when any step of the chain fails
     ts=$(sed "s/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"$sha\";/" "$(dirname "$guard")/omp-guard.ts") \
       && case "$ts" in *"const GUARD_SHA256 = \"$sha\";"*) ;; *) false ;; esac \
       && mkdir -p "$(dirname "$omp_hook")" && printf '%s\n' "$ts" >"$omp_hook" || { echo "cannot write $omp_hook"; exit 1; }

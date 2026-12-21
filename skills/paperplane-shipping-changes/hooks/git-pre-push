@@ -61,8 +61,7 @@ no_gitleaks() { # no_gitleaks <branch> <log-opts> [printed]: printed = pre-push.
 scan_range() { # scan_range <branch> <log-opts>
   command -v gitleaks >/dev/null 2>&1 || { no_gitleaks "$1" "$2"; return 0; }
   local out
-  out=$(gitleaks git --no-banner --redact --log-opts="$2" . 2>&1 </dev/null)
-  if [ $? -eq 0 ]; then
+  if out=$(gitleaks git --no-banner --redact --log-opts="$2" . 2>&1 </dev/null); then
     echo "gitleaks: no leaks in $1"
   elif printf '%s\n' "$out" | grep -qE 'leaks found|Finding:'; then
     printf '%s\n' "$out" | grep -E 'leaks found|Finding|RuleID|File|Commit' | head -20

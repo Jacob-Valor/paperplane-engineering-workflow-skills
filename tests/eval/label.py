@@ -330,7 +330,7 @@ def self_test():
         expect(pick_sample(paths, 9, seed=1) == s1, "same seed, same sample")
         expect(pick_sample(paths, 9, seed=2) != s1, "different seed, different sample")
 
-        lines, seen = [], []
+        lines = []
         shown = []
 
         def fake_input(prompt):

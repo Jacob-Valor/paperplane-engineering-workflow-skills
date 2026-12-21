@@ -127,7 +127,7 @@ else
   while read -r pattern rest; do
     [ -n "$pattern" ] || continue
     rules=$((rules+1))
-    ow=$(printf '%s\n' "$rest" | tr -s ' \t' '\n\n' | grep '^@')
+    ow=$(printf '%s\n' "$rest" | tr -s ' \t' '\n' | grep '^@')
     if [ -z "$ow" ]; then none="$none $pattern"
     elif [ "$(printf '%s\n' "$ow" | wc -l)" -eq 1 ]; then single="$single $pattern"; fi
   done < <(printf '%s\n' "$owners" | tr -d '\r' | nocomments)

@@ -57,6 +57,7 @@ if checks=$(raw .github/workflows/standard-checks.yml); then
       if grep -qF -- "\`standard / $n\`" "$skills"/*/SKILL.md; then ok "job name" "$n"
       else bad "job name" "'standard / $n' is a CI job in standard-checks.yml but no SKILL.md names it as \`standard / $n\`"; fi
     done <<<"$names"
+    # shellcheck disable=SC2016 # backticks are literal regex text
     while IFS= read -r n; do
       grep -qxF -- "$n" <<<"$names" || bad "job name" "a SKILL.md names 'standard / $n', which is not a job in standard-checks.yml"
     done < <(grep -ohE '`standard / [^`]+`' "$skills"/*/SKILL.md | sed -e 's/^`standard \/ //' -e 's/`$//' | sort -u)

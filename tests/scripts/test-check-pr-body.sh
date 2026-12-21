@@ -111,6 +111,7 @@ for l in 'pending, physical iPhone dev build' 'pending — needs a run' '**pendi
   expect "pending: '$l' fails" 1 bash "$C" --mobile p.md
   says   "pending: '$l' names the Android line" "^NOT DONE: '- Android:' says the check is not done"
 done
+# shellcheck disable=SC2016 # backticks are literal Markdown in the test data
 for l in 'todo' '`not run` yet' '_not done_' 'not checked'; do
   shots p.md "$l" "Pixel 8 emulator, API 36: list loads"
   expect "pending: '$l' on iOS fails" 1 bash "$C" --mobile p.md

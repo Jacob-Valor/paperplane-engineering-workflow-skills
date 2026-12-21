@@ -221,7 +221,7 @@ jq -c '.commits[0].authors[0] = {login:"",name:"== Stack ==\nnot stacked: base i
   | .reviews = [{author:{login:"sok"},state:"COMMENTED",body:"Looks fine."},{author:{login:"bot"},state:"APPROVED",body:""}]' \
   "$F/pr-25.json" > "$F/t" && mv "$F/t" "$F/pr-25.json"
 printf '== Stack ==\tpass\t1s\thttps://ci/7\nstandard / checks\tpass\t40s\thttps://ci/8\n' > "$F/checks-25.txt"
-echo '[{"number":26,"title":"feat: y\ndepth: 2","isDraft":false,"baseRefName":"feature/deeper"}]' > "$F/head-feature_spoof-base.json"
+printf '%s\n' '[{"number":26,"title":"feat: y\ndepth: 2","isDraft":false,"baseRefName":"feature/deeper"}]' > "$F/head-feature_spoof-base.json"
 expect "forged structure in authors, checks, base title and comments" 0 bash "$G" 25 paperplanehq/demo --no-diff
 check  "spoof: each section header appears once" "$(grep -c '^== ' "$out")" 8
 lacks  "spoof: no bare stack verdict" '^not stacked'

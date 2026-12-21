@@ -304,8 +304,9 @@ change the skill, and confirm agents with the skill pass it.
 for s in skills/*/SKILL.md; do
   uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate "$(dirname "$s")"
 done
-shellcheck -S warning skills/*/scripts/*.sh skills/*/hooks/*.sh skills/paperplane-shipping-changes/hooks/git-pre-push \
-  tests/scripts/*.sh tests/drift/*.sh
+shellcheck skills/*/scripts/*.sh skills/*/hooks/*.sh skills/paperplane-shipping-changes/hooks/git-pre-push \
+  skills/paperplane-repo-setup/assets/.github/scripts/*.sh tests/scripts/*.sh tests/drift/*.sh   # every severity: zero findings
+uvx pyflakes==4.1.0 tests/eval/
 bash tests/scripts/run.sh
 bash tests/drift/check.sh       # skills still match the live guide (needs read access to the org)
 pnpm dlx skills add . --list    # every skill still discovered

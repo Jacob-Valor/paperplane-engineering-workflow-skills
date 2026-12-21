@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # single-quoted commands are the test data throughout and must stay literal
 # Behaviour tests for the shipping skill's hooks. Run: bash tests/scripts/run.sh
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)

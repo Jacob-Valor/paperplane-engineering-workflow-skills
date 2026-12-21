@@ -77,6 +77,7 @@ n_comments() { grep -c '^----$' "$F/comments" 2>/dev/null || true; }
 reset
 expect "author and member: passes" 0 ready alice MEMBER
 check  "author and member: gh pr ready 7 called" "$(readied)" 7
+# shellcheck disable=SC2016 # backticks are a literal pattern
 in_file "success comment names the commenter" "$F/comments" '^Marked ready for review by `/ready` from @alice\.'
 in_file "success comment explains no re-run" "$F/comments" 'GITHUB_TOKEN.*start no workflows'
 in_file "success comment: AI review on next push or body edit" "$F/comments" 'AI review runs on the next push or body edit'
@@ -127,6 +128,7 @@ rm "$work/repo/.github/workflows/standard.yml"
 reset; runs_json "$(run '"success"' completed 2026-10-01T10:00:00Z),$(run '"failure"' completed 2026-10-01T11:00:00Z)"
 expect "latest checks failed: refused" 1 ready alice MEMBER
 check  "checks failed: not readied" "$(readied)" ""
+# shellcheck disable=SC2016 # backticks are a literal pattern
 in_file "checks failed: names the check and result" "$F/comments" '`standard / checks` on the head commit abc1234 is failure'
 reset; runs_json "$(run null in_progress 2026-10-01T10:00:00Z)"
 expect "checks still running: refused" 1 ready alice MEMBER
@@ -149,6 +151,7 @@ if cmp -s "$A/scripts/check-pr-body.sh" "$here/skills/paperplane-shipping-change
 else fail=$((fail+1)); echo "FAIL assets check-pr-body.sh differs from skills/paperplane-shipping-changes/scripts/check-pr-body.sh"; fi
 
 W="$A/workflows/paperplane-ready.yml"
+# shellcheck disable=SC2016 # awk program and a literal '${{' search string
 run_exprs=$(awk '/^[ ]*(- )?run:/{r=1; print; next} r && /^[ ]*(- )?[a-z_-]+:/{r=0} r{print}' "$W" | grep -F '${{' || true)
 check "workflow: no \${{ }} inside run:" "$run_exprs" ""
 check "workflow: checkout has no ref:" "$(grep -cE '^[ ]*ref:' "$W")" 0

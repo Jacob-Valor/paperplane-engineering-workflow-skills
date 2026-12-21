@@ -12,7 +12,7 @@ check() { # check <name> <test-expression...>
 }
 bad() { echo "     $*"; }
 
-skills=$(ls -d skills/*/ | sed 's#skills/##; s#/$##')
+skills=$(printf '%s\n' skills/*/ | sed 's#skills/##; s#/$##')
 body() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{f=0;next} !f' "skills/$1/SKILL.md"; } # after the frontmatter (awk: sed ranges differ between BSD and GNU)
 front() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "skills/$1/SKILL.md"; }
 desc() { front "$1" | sed -n 's/^description: *//p'; }
@@ -135,6 +135,7 @@ for s in $skills; do check "draft PRs only: $s" draft_ok "$s"; done
 # PR bases: feature work targets develop; only releasing opens PRs into uat or main (release, hotfix, merge-back).
 base_ok() {
   local rc=0 b
+  # shellcheck disable=SC2016 # '"$target"' and backticks are literal text being matched
   while IFS= read -r b; do [ -n "$b" ] || continue
     case "$b" in
       develop|'"$target"'|'<'*) ;;
@@ -219,7 +220,9 @@ owners_ok() {
     [ -n "$re" ] || continue
     have=""
     for s in $skills; do desc "$s" | grep -qiE -- "$re" && have="$have ${s#paperplane-}"; done
+    # shellcheck disable=SC2086 # split the space-separated lists into one item per line
     have=$(printf '%s\n' $have | sort | tr '\n' ' ')
+    # shellcheck disable=SC2086 # split the space-separated lists into one item per line
     want=$(printf '%s\n' $allowed | sort | tr '\n' ' ')
     if [ "$have" != "$want" ]; then bad "trigger '$re': descriptions use it in [$have], OWNERS says [$want]"; rc=1; fi
   done <<EOF2
@@ -231,6 +234,7 @@ check "description triggers match the OWNERS table" owners_ok
 
 # ---------------------------------------------------------------- (f) Hard rules are enforced or marked human
 # row-substring|how. how = "test:<file>:<fixed string that must appear in it>" or "human"
+# shellcheck disable=SC2016 # table data with literal backticks
 ENFORCE='
 Commit to, push to, or merge into|test:tests/scripts/test-hooks.sh:git hook: push to develop blocked
 Merge, approve, deploy|test:tests/scripts/test-hooks.sh:gh pr merge 5 --squash
@@ -279,10 +283,12 @@ check "Hard rules: table was parsed (>= 8 rows)" test "$(hard_rows | wc -l)" -ge
 # ---------------------------------------------------------------- (g) README skill table
 readme_ok() {
   local rc=0 s listed
+  # shellcheck disable=SC2016 # literal backticks in grep regexes
   listed=$(grep -oE '^\| \[`paperplane-[a-z-]+`\]\(skills/[a-z-]+/SKILL.md\)' README.md | sed -E 's/.*\(skills\/([a-z-]+)\/SKILL.md\)/\1/' | sort)
   for s in $skills; do printf '%s\n' "$listed" | grep -qx "$s" || { bad "README skill table lacks $s"; rc=1; }; done
   for s in $listed; do [ -f "skills/$s/SKILL.md" ] || { bad "README lists $s which has no SKILL.md"; rc=1; }; done
   # the link text must name the directory it links to
+  # shellcheck disable=SC2016 # literal backticks in grep regexes
   grep -oE '^\| \[`[^`]+`\]\(skills/[^/]+/' README.md | while IFS= read -r l; do
     t=${l#*\[\`}; t=${t%%\`*}; d=${l#*(skills/}; d=${d%/}
     [ "$t" = "$d" ] || { bad "README link text $t != $d"; echo x; }; done | grep -q x && rc=1
@@ -331,6 +337,7 @@ done
 # docs cite skill sections as `<short-name> › <heading or its start>`; each heading must exist in that skill.
 cites_ok() {
   local rc=0 s h
+  # shellcheck disable=SC2015,SC2016 # report when the file or section is missing; backticks are literal regex text
   while IFS='|' read -r s h; do
     [ -n "$s" ] || continue
     [ -f "skills/paperplane-$s/SKILL.md" ] && body "paperplane-$s" | sed -nE 's/^#{2,3} ([0-9]+\. )?//p' | awk -v h="$h" 'index($0,h)==1{f=1} END{exit !f}' ||
@@ -341,6 +348,7 @@ EOF2
   return $rc
 }
 check "docs section citations exist" cites_ok
+# shellcheck disable=SC2016 # backticks are literal regex text for the inner sh
 check "docs cite no SKILL.md line numbers" sh -c '! grep -nE "SKILL\.md:[0-9]|\`:[0-9]+\`" docs/*.md'
 check "gather.sh marks outsider-written sections as data" grep -q 'written by the PR author or other outsiders' skills/paperplane-reviewing-prs/scripts/gather.sh
 

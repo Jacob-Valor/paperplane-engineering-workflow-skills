@@ -72,6 +72,7 @@ expect "release TZ UTC-12" 0 env PAPERPLANE_RELEASE_TZ=Etc/GMT+12 bash "$S/next-
 if [ "$east" = "$(TZ=Etc/GMT-14 date +%Y.%m.%d)" ]; then
   same "release TZ UTC+14: that zone's day" "$out.east" "prod-$east"
   same "release TZ UTC-12: that zone's day" "$out" "prod-$(TZ=Etc/GMT+12 date +%Y.%m.%d)"
+  # shellcheck disable=SC2015 # the pass block only increments and echoes; it cannot fail
   [ "$(cat "$out")" != "$(cat "$out.east")" ] && { pass=$((pass+1)); echo "ok   release TZ: the two zones give different days"; } \
     || { fail=$((fail+1)); echo "FAIL release TZ: UTC+14 and UTC-12 gave the same day"; }
 else pass=$((pass+3)); echo "ok   release TZ: skipped, midnight passed"; fi
