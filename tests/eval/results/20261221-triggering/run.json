@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "--trigger",
+    "--reps",
+    "1",
+    "--out",
+    "tests/eval/out/tt-trigger",
+    "--save-results"
+  ],
+  "agent": "claude",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": null,
+  "judge_model": null,
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [],
+  "reps": 1,
+  "trigger": true,
+  "skills_digest": "34e06c3eccad",
+  "commit": "9c51e7cfc67354c47057be22a218e920757c9739",
+  "tree_dirty": true,
+  "criteria_digest": "f973f2579cef",
+  "checks_digest": "fdc34f238977",
+  "totals": {
+    "valid": 35,
+    "passed": 35,
+    "invalid": 0
+  }
+}

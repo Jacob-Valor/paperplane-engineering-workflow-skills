@@ -23,6 +23,7 @@ use pnpm only, keep secrets out of git, and leave merging, releasing and deployi
 | [`paperplane-secret-incidents`](skills/paperplane-secret-incidents/SKILL.md) | gitleaks fails, a credential was committed or pasted, someone asks for `.env` values |
 | [`paperplane-releasing`](skills/paperplane-releasing/SKILL.md) | Release PRs `develop → uat → main`, `prod-YYYY.MM.DD` tags (in `unit-deploy` repos the tag push deploys), rollback, hotfixes, `app-vX.Y.Z` store tags |
 | [`paperplane-repo-setup`](skills/paperplane-repo-setup/SKILL.md) | Onboarding a repo: standard CI, PR template, `CODEOWNERS`, `AGENTS.md`, pnpm migration, branches, merge settings, standard v2 (`.paperplane.yml`, `standard / conformance`) |
+| [`paperplane-team-templates`](skills/paperplane-team-templates/SKILL.md) | The CTO's nine standard project documents (standard 1.0): Scope, Requirements, Decisions and changes, the `4-plan.xlsx` workbook, Cards, Design notes, Proof, the independent AI audit, the release checklist, and the daily/stuck/weekly messages. Templates ship unchanged in `assets/templates/`; `check-doc.sh` and `check-plan.sh` check a filled document |
 
 Agents load a skill automatically when the request matches its description. You can also ask for
 one by name: "use paperplane-shipping-changes".
@@ -52,6 +53,9 @@ skills/<name>/references/*.md             detail the agent reads only when SKILL
   reviewing-prs/scripts/gather.sh         everything a reviewer needs for one PR
   releasing/scripts/next-tag.sh           next prod- tag name, or the rollback tag
   repo-setup/scripts/audit.sh             PASS/FAIL audit of one repo against the standard
+  team-templates/scripts/check-doc.sh     headings, placeholders, states and decision rows of a filled standard document
+  team-templates/scripts/check-plan.sh    IDs, parents, dropdown values, AD dates and criteria of a filled 4-plan.xlsx
+skills/paperplane-team-templates/assets/templates/  the CTO's team templates, standard 1.0, unchanged (only the CTO edits them)
 skills/paperplane-repo-setup/assets/.github/  optional PR automation for product repos: `/ready` comment, hotfix merge-back drafts
 skills/paperplane-shipping-changes/hooks/ git pre-push hook and Claude Code guard, with installers
 tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S84 (S50–S57, S66–S73 and S74–S81 were sealed sets, each run once sealed)
@@ -104,6 +108,14 @@ All installers have `--uninstall`. `git push --no-verify` skips the git hook; th
 and the Claude Code and omp guards block it. The committed guard is the one that matters most: in
 the tool-run evals, small models often never opened a skill, and only the guard stopped them. `audit.sh` reports FAIL `claude-guard` for any repo that lacks it.
 Other agents (Codex, Cursor) get only the git pre-push hook and the server-side ruleset.
+
+The installed hook command pins the guard's SHA-256. If a checkout, pull or edit changes the guard file, every
+call is blocked with "the guard file changed" until you re-run the installer (for a committed guard: pull the
+updated `.claude/settings.json`) and restart Claude Code or omp. After updating the skills, run
+`install-claude-hook.sh` (and `install-omp-hook.sh`) again. A new session loads whatever `.claude/settings.json`
+the checkout holds, so changes under `.claude/` and `.omp/` in a PR need a code owner's review. The guard also
+refuses printing the GitHub token, curl/wget/httpie writes to the GitHub API, the merge queue, `gh run rerun`,
+and git commands that rewrite its own files.
 
 The guard is best-effort for a cooperative agent, not a sandbox. It reads the Bash command and the small
 scripts it runs. It refuses a literal protected branch in a push target, but an unreadable `$VAR` or
@@ -180,11 +192,11 @@ didn't write the PR and didn't prompt the agent that wrote it. The **CTO** (Pay)
 
 ● every week · ◐ when it comes up · — not needed
 
-| Guide role | shipping-changes | pr-ready | building | architecture | reviewing-prs | secret-incidents | releasing | repo-setup |
-|---|---|---|---|---|---|---|---|---|
-| Developer | ● | ● | ● | ● | — | ◐ | ◐ | ◐ |
-| Reviewer | — | — | — | ● | ● | ◐ | — | — |
-| CTO | — | — | — | ◐ | ◐ | ● | ● | ● |
+| Guide role | shipping-changes | pr-ready | building | architecture | reviewing-prs | secret-incidents | releasing | repo-setup | team-templates |
+|---|---|---|---|---|---|---|---|---|---|
+| Developer | ● | ● | ● | ● | — | ◐ | ◐ | ◐ | ● |
+| Reviewer | — | — | — | ● | ● | ◐ | — | — | ◐ |
+| CTO | — | — | — | ◐ | ◐ | ● | ● | ● | ● |
 
 - **Developer:** every change is a branch and a PR into `develop` (guide §2–5). Use
   `paperplane-releasing` only for a hotfix, which you do "with the CTO" (§2). Use
@@ -228,8 +240,9 @@ listed, with a question and a safe default each, in
 ## Install
 
 Until the skills are merged into `paperplanehq/paperplane-engineering`, install them from this repo,
-`Jacob-Valor/paperplane-engineering-workflow-skills`. It is private: ask Jacob-Valor for read access.
-Installing uses your existing git or `gh` login.
+`Jacob-Valor/paperplane-engineering-workflow-skills`. The repo is public, so anyone can install the skills
+without a login. Its test scenarios, pass criteria and eval results are public too: treat them as known to any
+model or person, which is why a new sealed set is written and run once before anyone tunes on it.
 
 ```bash
 # all skills, globally, for every agent on this machine

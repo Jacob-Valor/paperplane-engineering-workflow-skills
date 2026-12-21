@@ -1,0 +1,36 @@
+{
+  "argv": [
+    "--scenarios",
+    "s87,s88,s89,s90",
+    "--reps",
+    "5",
+    "--out",
+    "tests/eval/out/tt-with-after"
+  ],
+  "agent": "claude",
+  "skill_ref": null,
+  "no_skills": false,
+  "model": null,
+  "judge_model": null,
+  "checks": true,
+  "baseline_context": null,
+  "fail_under": 1.0,
+  "scenarios": [
+    "s87",
+    "s88",
+    "s89",
+    "s90"
+  ],
+  "reps": 5,
+  "trigger": false,
+  "skills_digest": "a0216705e399",
+  "commit": "9c51e7cfc67354c47057be22a218e920757c9739",
+  "tree_dirty": true,
+  "criteria_digest": "0962ee81c4d9",
+  "checks_digest": "fdc34f238977",
+  "totals": {
+    "valid": 20,
+    "passed": 18,
+    "invalid": 0
+  }
+}
