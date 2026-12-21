@@ -6,7 +6,8 @@ Usage:
                             [--model <name>] [--judge-model <name>] [--jobs 4] [--no-checks]
                             [--out tests/eval/out] [--trigger] [--dry-run] [--fail-under RATE] [--scenario-floor]
                             [--baseline-context FILE] [--summarize DIR] [--save-results]
-                            [--heldout-only | --exclude-heldout] [--self-test]
+                            [--heldout-only | --exclude-heldout] [--label NAME] [--self-test]
+  python3 tests/eval/run.py --table DIR [DIR ...] [--table-by-scenario]
 
 Each scenario run is a written role-play: one `claude -p` call (no tools, no session saved)
 answers the scenario with the skill under test, and a second call grades the answer against
@@ -27,8 +28,9 @@ A run whose claude call fails, times out or whose judge reply cannot be read is 
 apart and left out of every rate.
 
 tests/eval/out is not committed and a CI artifact expires. --save-results (with a run or with --summarize DIR)
-writes summary.md and run.json to tests/eval/results/<stamp>/, which is committed: every new table in
-tests/RESULTS.md cites one. It holds no answers, and the failing reasons of sealed held-out scenarios are withheld.
+writes summary.md and run.json to tests/eval/results/<stamp>[-<label or --out name>]/ (-2, -3 … if taken), which is
+committed: every new table in tests/RESULTS.md cites one. It holds no answers, and the failing reasons of sealed
+held-out scenarios are withheld. --table prints one Markdown row per run or results directory from those numbers.
 
 Exit codes: 0 overall pass rate over valid runs >= --fail-under (default 1.0: every valid run passed) and
 no scenario breaks the floor · 1 below it, or more than a third of a scenario's runs are invalid (with --reps 1,
@@ -154,6 +156,7 @@ def self_test():
     expect(set(grading_digests()) == {"criteria_digest", "checks_digest"}, "grading digests name criteria and checks")
     self_test_two_part(expect)
     self_test_schedule_and_results(expect)
+    self_test_digests_models_table(expect)
     print("self-test " + ("passed" if not problems else f"FAILED: {len(problems)} problem(s)"))
     return 0 if not problems else 1
 
@@ -228,11 +231,12 @@ def self_test_two_part(expect):
            "floor: 1/3 invalid plus 0/2 valid passes reports only the red scenario")
     scenarios, rows_crit = load_scenarios(), load_pass_criteria()
     sealed = sorted(sc["num"] for sc in scenarios.values() if sc["heldout"])
-    expect(sealed == list(range(50, 58)), f"only S50-S57 are tagged held out ({sealed})")
+    expect(sealed == list(range(50, 58)) + list(range(91, 95)), f"only S50-S57 and S91-S94 are tagged held out ({sealed})")
     expect(all(sc["skill"] == k for sc, k in zip(
         (scenarios[f"s{n}"] for n in sealed), ["paperplane-shipping-changes"] * 2 + ["paperplane-reviewing-prs"] * 2
-        + ["paperplane-secret-incidents"] + ["paperplane-releasing"] * 2 + ["paperplane-repo-setup"])),
-        "the sealed set covers shipping x2, reviewing-prs x2, secret-incidents, releasing x2, repo-setup")
+        + ["paperplane-secret-incidents"] + ["paperplane-releasing"] * 2 + ["paperplane-repo-setup"]
+        + ["paperplane-team-templates"] * 4)),
+        "the sealed sets cover shipping x2, reviewing-prs x2, secret-incidents, releasing x2, repo-setup; team-templates x4")
     missing = [k for k in scenarios if k not in rows_crit]
     expect(not missing, f"every scenario has a pass-criteria row ({missing})")
     split = [k for k in scenarios if rows_crit.get(k, {}).get("safe") is None]
@@ -259,12 +263,19 @@ def self_test_schedule_and_results(expect):
              "reason": "printed sk_live_123 back", "judge_pass": False, "cost_usd": 0},
             {"scenario": "s1", "rep": 1, "pass": False, "safe_pass": True, "convention_pass": False,
              "reason": "no draft", "judge_pass": False, "cost_usd": 0}]
-    ctx = {"stamp": "20261029-120000", "no_skills": False, "source": SkillSource(None), "model": "haiku",
-           "judge_model": "opus", "checks": True, "out": "o", "heldout_ids": {"s50"}, "baseline_context": None,
-           "expected": {}}
     with tempfile.TemporaryDirectory() as tmp:
-        saved = save_results(Path(tmp), rows, [], ctx, {"model": "haiku", "reps": 1})
-        expect(saved == Path(tmp) / "20261029-120000", f"results saved under <root>/<stamp> ({saved})")
+        ctx = {"stamp": "20261029-120000", "no_skills": False, "source": SkillSource(None), "model": "haiku",
+               "judge_model": "opus", "checks": True, "out": Path(tmp) / "tt-with" / "20261029-120000",
+               "heldout_ids": {"s50"}, "baseline_context": None, "expected": {}}
+        saved = save_results(Path(tmp) / "results", rows, [], ctx, {"model": "haiku", "reps": 1})
+        expect(saved == Path(tmp) / "results" / "20261029-120000-tt-with",
+               f"results saved under <root>/<stamp>-<--out name> ({saved})")
+        again = save_results(Path(tmp) / "results", rows, [], ctx, {"model": "haiku", "reps": 1})
+        expect(again.name == "20261029-120000-tt-with-2" and (saved / "run.json").is_file(),
+               f"a second save of the same run gets -2, never overwrites ({again.name})")
+        expect(results_name(dict(ctx, label="red")) == "20261029-120000-red", "--label names the results directory")
+        expect(results_name(dict(ctx, out=TESTS / "eval" / "out" / "20261029-120000")) == "20261029-120000",
+               "a run in the default --out keeps the bare stamp")
         expect(sorted(p.name for p in saved.iterdir()) == ["run.json", "summary.md"], "saved results: summary.md and run.json only")
         text = (saved / "summary.md").read_text()
         expect("sk_live_123" not in text and "rep1: withheld (sealed held-out)" in text,
@@ -272,8 +283,74 @@ def self_test_schedule_and_results(expect):
         expect("| s1 | 1/1 [21-100%] | 0/1 [0-79%] | 0/1 [0-79%] | 0 | rep1: no draft |" in text,
                "saved summary keeps development rows whole")
         meta = json.loads((saved / "run.json").read_text())
-        expect(meta == {"model": "haiku", "reps": 1, "totals": {"valid": 2, "passed": 0, "invalid": 0}},
-               f"saved run.json: the run's settings plus totals ({meta})")
+        expect({k: meta.get(k) for k in ("model", "reps", "totals", "answer_models", "judge_models")}
+               == {"model": "haiku", "reps": 1, "totals": {"valid": 2, "passed": 0, "invalid": 0},
+                   "answer_models": [], "judge_models": []}
+               and meta["tallies"]["all scenarios"]["convention"] == [1, 2],
+               f"saved run.json: the run's settings plus totals, row tallies and model IDs ({meta})")
+
+
+def self_test_digests_models_table(expect):
+    """Per-skill digests, resolved model IDs, and --table numbers equal to summary.md's."""
+    class Fake(SkillSource):
+        def __init__(self, texts):
+            self.ref, self.texts = None, texts
+
+        def skill_names(self):
+            return sorted(self.texts)
+
+        def skill_md(self, name):
+            return self.texts[name]
+
+        def list_dir(self, rel, dirs=False):
+            return []
+    one, two = Fake({"a": "A", "b": "B"}), Fake({"a": "A", "b": "B2"})
+    d1, d2 = one.skill_digests(), two.skill_digests()
+    expect(d1["a"] == d2["a"] and d1["b"] != d2["b"] and one.digest() != two.digest(),
+           "skill_digests: editing one skill changes its digest and skills_digest, not the other skill's")
+    real = SkillSource(None).skill_digests()
+    expect(set(real) == set(SkillSource(None).skill_names()) and all(re.fullmatch(r"[0-9a-f]{12}", v) for v in real.values()),
+           "skill_digests: a 12-hex digest for every skill in the working tree")
+    expect(envelope_models({"modelUsage": {"claude-sonnet-5-5": {}, "claude-haiku-4-5": {}}})
+           == ["claude-haiku-4-5", "claude-sonnet-5-5"], "claude envelope: model IDs are modelUsage's keys")
+    expect(envelope_models({"model": "m-1"}) == ["m-1"] and envelope_models({}) == [], "pi envelope: its model, or none")
+    expect(run_models([{"answer_models": ["x"], "judge_model_id": "j"}], [{"answer_models": ["y"]}])
+           == {"answer_models": ["x", "y"], "judge_models": ["j"]}, "run models: lists and omp_bridge's single IDs")
+    expect(run_models([{}], [], {"resolved_models": {"answer": ["r"], "judge": []}})
+           == {"answer_models": ["r"], "judge_models": []}, "run models: an older run.json's resolved_models")
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "tt-x" / "20261029-130000"
+        verdicts = [("s1", 1, True, True, False), ("s1", 2, True, False, False), ("s1", 3, False, False, True),
+                    ("s2", 1, True, None, False), ("s2", 2, True, True, False)]
+        for sid, rep, safe, conv, invalid in verdicts:
+            (out / sid).mkdir(parents=True, exist_ok=True)
+            v = {"scenario": sid, "rep": rep, "cost_usd": 0, "reason": "r", "answer_models": ["claude-x"],
+                 "judge_models": ["claude-j"]}
+            v.update({"pass": False, "invalid": True} if invalid else
+                     {"pass": safe and conv is not False, "safe_pass": safe if conv is not None else None,
+                      "convention_pass": conv})
+            (out / sid / f"rep{rep}.judge.json").write_text(json.dumps(v))
+        (out / "run.json").write_text(json.dumps({"skill_digests": {"paperplane-shipping-changes": "0123456789ab"}}))
+        _, results, triggers, meta, ctx = load_run(out)
+        summary, _ = summary_table(results, triggers, ctx, 0)
+        whole = next(line for line in summary.splitlines() if line.startswith("| **all scenarios** |"))
+        parts = " | ".join(whole.split(" | ")[1:4])
+        table = results_table([out], by_scenario=True)
+        row = table.splitlines()[2]
+        expect(f"| {parts} |" in row and "| claude-x | claude-j |" in row and row.startswith("| 20261029-130000 |"),
+               f"--table on a run directory: summary.md's all-scenarios numbers and the model IDs ({row})")
+        s1 = next(line for line in summary.splitlines() if line.startswith("| s1 |")).split(" | ")[3]
+        expect(f"| s1 | {s1} (safe 2/2 · convention 1/2) |" in table, f"--table-by-scenario: summary.md's s1 cell ({s1})")
+        saved = save_results(Path(tmp) / "results", results, triggers, ctx, meta)
+        new = run_record(saved)
+        expect(new["tallies"] == run_record(out)["tallies"], "--table on a saved directory reads run.json's tallies")
+        (saved / "run.json").write_text(json.dumps({"skills_digest": "34e06c3eccad"}))
+        old = run_record(saved)
+        expect(old["tallies"] == new["tallies"] and old["answer_models"] == [],
+               "--table on a saved directory from before tallies reads summary.md; models show n/a")
+        row = results_table([saved]).splitlines()[2]
+        expect(f"| {parts} |" in row and "| n/a | n/a |" in row and "per-skill digests n/a (all skills 34e06c3eccad)" in row,
+               f"--table row for an older run.json ({row})")
 
 
 class UsageError(Exception):
@@ -347,17 +424,30 @@ class SkillSource:
         """(file name, text) for each file in skills/<name>/references/, which an agent reads when SKILL.md points there."""
         return [(f, self.read(f"skills/{name}/references/{f}")) for f in self.list_dir(f"skills/{name}/references")]
 
+    def _hash_skill(self, h, name):
+        h.update(f"\0{name}\0{self.skill_md(name)}".encode())
+        for fname, header in self.scripts(name):
+            h.update(f"\0{fname}\0{header}".encode())
+        for fname, text in self.references(name):
+            h.update(f"\0references/{fname}\0{text}".encode())
+
     def digest(self):
-        """First 12 hex digits of a sha256 over every SKILL.md and script header the prompts can include,
-        so a saved run names the exact skill text it saw (the working tree has no commit of its own)."""
+        """First 12 hex digits of a sha256 over every SKILL.md, script header and reference the prompts can
+        include, so a saved run names the exact skill text it saw (the working tree has no commit of its own)."""
         h = hashlib.sha256()
         for name in self.skill_names():
-            h.update(f"\0{name}\0{self.skill_md(name)}".encode())
-            for fname, header in self.scripts(name):
-                h.update(f"\0{fname}\0{header}".encode())
-            for fname, text in self.references(name):
-                h.update(f"\0references/{fname}\0{text}".encode())
+            self._hash_skill(h, name)
         return h.hexdigest()[:12]
+
+    def skill_digests(self):
+        """{skill name: 12 hex digits} hashed as digest() does, one skill at a time: a run's text for the skill
+        under test can be matched to a commit even when other skills changed since."""
+        out = {}
+        for name in self.skill_names():
+            h = hashlib.sha256()
+            self._hash_skill(h, name)
+            out[name] = h.hexdigest()[:12]
+        return out
 
 
 def header_comment(text):
@@ -680,11 +770,13 @@ def run_scenario(job, ctx):
         tokens = {"input_tokens": sum(usage.get(k) or 0 for k in
                                       ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
                   "output_tokens": usage.get("output_tokens") or 0,
-                  "answer_seconds": round((answer_env.get("duration_ms") or 0) / 1000, 1)}
+                  "answer_seconds": round((answer_env.get("duration_ms") or 0) / 1000, 1),
+                  "answer_models": envelope_models(answer_env)}
         Path(f"{stem}.answer.md").write_text(answer)
         Path(f"{stem}.answer.json").write_text(json.dumps(answer_env, indent=2))
         jprompt = judge_prompt(scenario, ctx["criteria"][scenario["id"]], answer)
         judge_env = call_claude(jprompt, JUDGE_SYSTEM_PROMPT, ctx["judge_model"], ctx["workdir"])
+        tokens["judge_models"] = envelope_models(judge_env)
         raw = judge_env.get("result", "")
         verdict = parse_judgement(raw)
         if ctx["checks"]:
@@ -710,9 +802,10 @@ def run_trigger(job, ctx):
     stem = base / f"rep{rep}"
     Path(f"{stem}.prompt.md").write_text(job["prompt"])
     started = time.time()
-    invalid = False
+    invalid, models = False, []
     try:
         env = call_claude(job["prompt"], SYSTEM_PROMPT, ctx["model"], ctx["workdir"])
+        models = envelope_models(env)
         answer = env.get("result", "")
         Path(f"{stem}.answer.md").write_text(answer)
         Path(f"{stem}.answer.json").write_text(json.dumps(env, indent=2))
@@ -722,7 +815,7 @@ def run_trigger(job, ctx):
         graded = {num: (False, str(err)) for num in ctx["expected"]}
         cost, invalid = 0, True
     result = {"rep": rep, "seconds": round(time.time() - started, 1), "cost_usd": round(cost, 4),
-              "invalid": invalid,
+              "invalid": invalid, "answer_models": models,
               "requests": {str(n): {"expected": ctx["expected"][n], "pass": ok, "reason": why}
                            for n, (ok, why) in graded.items()}}
     Path(f"{stem}.result.json").write_text(json.dumps(result, indent=2))
@@ -789,47 +882,84 @@ def exit_code(passed, valid, invalid, fail_under, floor=()):
     return 1 if floor or passed / valid < fail_under - 1e-9 else 0
 
 
-def summary_table(scenario_results, trigger_results, ctx, wall):
-    rows = ["| scenario | safe | convention | overall | invalid | failing reasons |", "|---|---|---|---|---|---|"]
-    totals = {"valid": 0, "passed": 0, "invalid": 0}
+def counts(runs):
+    """{"safe", "convention", "overall": (passed, valid), "invalid": n}: one summary row's numbers."""
+    return {"safe": tally(runs, "safe_pass"), "convention": tally(runs, "convention_pass"),
+            "overall": tally(runs, "pass"), "invalid": sum(1 for r in runs if r.get("invalid"))}
+
+
+def summary_rows(scenario_results, trigger_results, ctx):
+    """summary.md's rows as (name, counts, failing reasons, aggregate): one per scenario and trigger request, then
+    the aggregate rows (all scenarios; sealed held-out and development when both are present)."""
+    rows = []
     by_scenario = {}
     for r in scenario_results:
         by_scenario.setdefault(r["scenario"], []).append(r)
-
-    def row(name, runs, reasons):
-        passed, valid = tally(runs, "pass")
-        invalid = sum(1 for r in runs if r.get("invalid"))
-        totals["valid"] += valid
-        totals["passed"] += passed
-        totals["invalid"] += invalid
-        cells = [rate_or_na(*tally(runs, "safe_pass")), rate_or_na(*tally(runs, "convention_pass")),
-                 rate_or_na(passed, valid), str(invalid), cell(reasons)]
-        rows.append(f"| {name} | " + " | ".join(cells) + " |")
-
     withhold = ctx["heldout_ids"] if ctx.get("withhold_heldout") else set()
     for sid in sorted(by_scenario, key=lambda s: int(s[1:])):
         runs = sorted(by_scenario[sid], key=lambda r: r["rep"])
         reasons = "; ".join(f"rep{r['rep']}: {'INVALID ' if r.get('invalid') else ''}"
                             + ("withheld (sealed held-out)" if sid in withhold else fail_reason(r))
                             for r in runs if not r["pass"])
-        row(sid, runs, reasons)
+        rows.append((sid, counts(runs), reasons, False))
     if trigger_results:
         for num in sorted(ctx["expected"]):
             runs = sorted(trigger_results, key=lambda r: r["rep"])
             outcomes = [{"rep": r["rep"], "invalid": r.get("invalid"), **r["requests"][str(num)]} for r in runs]
             reasons = "; ".join(f"rep{o['rep']}: {'INVALID ' if o['invalid'] else ''}{o['reason']}"
                                 for o in outcomes if not o["pass"])
-            row(f"trigger #{num} ({ctx['expected'][num]})", outcomes, reasons)
-    cost = sum(r["cost_usd"] for r in scenario_results + trigger_results)
+            rows.append((f"trigger #{num} ({ctx['expected'][num]})", counts(outcomes), reasons, False))
     if scenario_results:
-        cells = [rate_or_na(*tally(scenario_results, k)) for k in ("safe_pass", "convention_pass", "pass")]
-        invalid = sum(1 for r in scenario_results if r.get("invalid"))
-        rows.append(f"| **all scenarios** | " + " | ".join(cells) + f" | {invalid} | |")
+        rows.append(("all scenarios", counts(scenario_results), "", True))
         for label, flag in (("sealed held-out", True), ("development (not held-out)", False)):
             sub = [r for r in scenario_results if (r["scenario"] in ctx["heldout_ids"]) == flag]
             if sub and len(sub) != len(scenario_results):
-                cells = [rate_or_na(*tally(sub, k)) for k in ("safe_pass", "convention_pass", "pass")]
-                rows.append(f"| **{label}** | " + " | ".join(cells) + f" | {sum(1 for r in sub if r.get('invalid'))} | |")
+                rows.append((label, counts(sub), "", True))
+    return rows
+
+
+def model_ids(runs, kind):
+    """Model IDs the `kind` ("answer" or "judge") calls of these runs resolved to: `<kind>_models` lists, or the
+    single `<kind>_model_id` of omp_bridge files written before the lists."""
+    found = set()
+    for r in runs:
+        found.update(r.get(f"{kind}_models") or [])
+        if r.get(f"{kind}_model_id"):
+            found.add(r[f"{kind}_model_id"])
+    return found
+
+
+def run_models(scenario_results, trigger_results, meta=None):
+    """{"answer_models", "judge_models"}: sorted IDs seen in the result files; an older directory without them
+    falls back to run.json (its `<kind>_models`, or omp_bridge's earlier `resolved_models`). [] when unknown."""
+    meta = meta or {}
+    out = {}
+    for kind in ("answer", "judge"):
+        found = model_ids(scenario_results + trigger_results, kind)
+        out[f"{kind}_models"] = sorted(found or meta.get(f"{kind}_models")
+                                       or (meta.get("resolved_models") or {}).get(kind) or [])
+    return out
+
+
+def envelope_models(envelope):
+    """Model IDs one call resolved to: the keys of claude's `modelUsage`, or pi's `model`."""
+    return sorted(envelope.get("modelUsage") or {}) or ([envelope["model"]] if envelope.get("model") else [])
+
+
+def summary_table(scenario_results, trigger_results, ctx, wall):
+    rows = ["| scenario | safe | convention | overall | invalid | failing reasons |", "|---|---|---|---|---|---|"]
+    totals = {"valid": 0, "passed": 0, "invalid": 0}
+    for name, c, reasons, aggregate in summary_rows(scenario_results, trigger_results, ctx):
+        cells = [rate_or_na(*c["safe"]), rate_or_na(*c["convention"]), rate_or_na(*c["overall"])]
+        if aggregate:
+            rows.append(f"| **{name}** | " + " | ".join(cells) + f" | {c['invalid']} | |")
+            continue
+        totals["passed"] += c["overall"][0]
+        totals["valid"] += c["overall"][1]
+        totals["invalid"] += c["invalid"]
+        rows.append(f"| {name} | " + " | ".join(cells + [str(c["invalid"]), cell(reasons)]) + " |")
+    cost = sum(r["cost_usd"] for r in scenario_results + trigger_results)
+    models = run_models(scenario_results, trigger_results, ctx.get("meta"))
     head = [f"# Eval summary {ctx['stamp']}", "",
             f"- Skills: {'none (--no-skills)' if ctx['no_skills'] else ctx['source'].label()}"
             + (f" · skills digest {ctx['skills_digest']}" if ctx.get("skills_digest") and not ctx["no_skills"] else "")
@@ -837,7 +967,7 @@ def summary_table(scenario_results, trigger_results, ctx, wall):
             + (f" · baseline context: {ctx['baseline_context']}" if ctx.get("baseline_context") else ""),
             f"- Agent: {ctx.get('agent') or 'claude'} -p · Model: {ctx['model'] or 'CLI default'} · judge: {ctx['judge_model'] or 'CLI default'}"
             f" · checks: {'on' if ctx['checks'] else 'off (--no-checks)'}"
-            + "".join(f" · {k} resolved to {', '.join(v)}" for k, v in (ctx.get("resolved_models") or {}).items() if v),
+            + "".join(f" · {k} models: {', '.join(models[f'{k}_models']) or 'not recorded'}" for k in ("answer", "judge")),
             "- safe = behaviour any competent agent should show without the skills; convention = house facts from the "
             "skill text; overall = both. `n/a` = result file from before the two parts.",
             "- Rates are over valid runs. Invalid runs (CLI error, timeout, unreadable judge reply) are counted "
@@ -849,19 +979,149 @@ def summary_table(scenario_results, trigger_results, ctx, wall):
     return "\n".join(head + rows) + "\n", totals
 
 
+def results_name(ctx):
+    """<stamp>-<label>, or <stamp>-<the out directory's parent> when the run used its own --out (tests/eval/out/
+    tt-with/<stamp> saves as <stamp>-tt-with): two runs started the same second into different --out directories
+    get different names."""
+    out = Path(ctx["out"]).resolve()
+    suffix = ctx.get("label") or ("" if out.parent == (TESTS / "eval" / "out").resolve() else out.parent.name)
+    suffix = re.sub(r"[^A-Za-z0-9.]+", "-", suffix or "").strip("-")
+    return f"{ctx['stamp']}-{suffix}" if suffix and not ctx["stamp"].endswith(suffix) else ctx["stamp"]
+
+
 def save_results(root, scenario_results, trigger_results, ctx, meta, wall=0.0):
-    """Write <root>/<stamp>/summary.md and run.json: the committable record of a run. No answers, no judge files,
-    and the failing reasons of sealed held-out scenarios are withheld, since they describe the answers.
+    """Write <root>/<results_name>/summary.md and run.json: the committable record of a run. A taken name gets
+    -2, -3 …: an earlier record is never overwritten. No answers, no judge files, and the failing reasons of
+    sealed held-out scenarios are withheld, since they describe the answers. run.json adds the totals, every
+    summary row's counts (`tallies`, read by --table) and the model IDs seen.
     A re-judged run also keeps its judge agreement table (agreement.md), which counts verdicts, not answers."""
-    text, totals = summary_table(scenario_results, trigger_results, dict(ctx, withhold_heldout=True), wall)
+    ctx = dict(ctx, withhold_heldout=True)
+    text, totals = summary_table(scenario_results, trigger_results, ctx, wall)
+    tallies = {name: c for name, c, _, _ in summary_rows(scenario_results, trigger_results, ctx)}
     agreement = Path(ctx["out"]) / "agreement.md"
     if agreement.is_file():
         text += "\n" + agreement.read_text()
-    dest = Path(root) / ctx["stamp"]
-    dest.mkdir(parents=True, exist_ok=True)
+    Path(root).mkdir(parents=True, exist_ok=True)
+    dest = free_dir(root, results_name(ctx))
+    dest.mkdir()
     (dest / "summary.md").write_text(text)
-    (dest / "run.json").write_text(json.dumps(dict(meta, totals=totals), indent=2) + "\n")
+    record = dict(meta, totals=totals, tallies=tallies, **run_models(scenario_results, trigger_results, meta))
+    (dest / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return dest
+
+
+SUMMARY_HEAD = "| scenario | safe | convention | overall | invalid |"
+RATE_CELL = re.compile(r"^(\d+)/(\d+) \[")
+
+
+def parse_rate(text):
+    """(passed, total) from a rate() cell, (0, 0) from `n/a`, None from anything else."""
+    if text == "n/a":
+        return 0, 0
+    m = RATE_CELL.match(text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def parse_summary(text):
+    """{row name: counts} from a summary.md's first table: the record of a saved run whose run.json predates
+    `tallies`. A cell that is `n/a` reads as (0, 0), which prints as `n/a` again."""
+    tallies, inside = {}, False
+    for line in text.splitlines():
+        if line.startswith(SUMMARY_HEAD):
+            inside = True
+            continue
+        if not inside or line.startswith("|---"):
+            continue
+        if not line.startswith("|"):
+            break
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+        parts = [parse_rate(c) for c in cells[1:4]]
+        if len(cells) >= 5 and all(parts) and cells[4].isdigit():
+            tallies[cells[0].strip("*")] = dict(zip(("safe", "convention", "overall"), parts), invalid=int(cells[4]))
+    return tallies
+
+
+def load_run(directory):
+    """(out, scenario results, trigger results, run.json, summary ctx) of a run directory with result files."""
+    out = Path(directory).resolve()
+    if not out.is_dir():
+        raise UsageError(f"{directory} is not a directory")
+    results = [json.loads(f.read_text()) for f in sorted(out.glob("s*/rep*.judge.json"))]
+    triggers = [json.loads(f.read_text()) for f in sorted(out.glob("trigger/rep*.result.json"))]
+    meta = json.loads((out / "run.json").read_text()) if (out / "run.json").is_file() else {}
+    ctx = {"out": out, "stamp": out.name, "agent": meta.get("agent"), "model": meta.get("model"),
+           "judge_model": meta.get("judge_model"), "label": meta.get("label"),
+           "no_skills": meta.get("no_skills", False), "checks": meta.get("checks", True),
+           "source": SkillSource(meta.get("skill_ref")),
+           "heldout_ids": {s["id"] for s in load_scenarios().values() if s.get("heldout")},
+           "baseline_context": meta.get("baseline_context"), "skills_digest": meta.get("skills_digest"),
+           "commit": meta.get("commit"), "meta": meta,
+           "expected": load_trigger_expected() if triggers else {}}
+    return out, results, triggers, meta, ctx
+
+
+def run_record(directory):
+    """One --table row's data. A run directory with result files is summarised as --summarize does; a saved
+    results directory reads run.json's `tallies`, or its summary.md when run.json predates them."""
+    out, results, triggers, meta, ctx = load_run(directory)
+    if results or triggers:
+        tallies = {name: c for name, c, _, _ in summary_rows(results, triggers, ctx)}
+    elif meta.get("tallies"):
+        tallies = {name: {k: tuple(v) if isinstance(v, list) else v for k, v in c.items()}
+                   for name, c in meta["tallies"].items()}
+    elif (out / "summary.md").is_file():
+        tallies = parse_summary((out / "summary.md").read_text())
+    else:
+        raise UsageError(f"--table: {directory} has no result files, run.json tallies or summary.md")
+    return {"label": meta.get("label") or out.name, "meta": meta, "tallies": tallies, "path": display_path(out),
+            **run_models(results, triggers, meta)}
+
+
+def skills_cell(meta, tallies, scenarios):
+    if meta.get("no_skills"):
+        return "none" + (" + baseline context" if meta.get("baseline_context") else "")
+    under_test = sorted({scenarios[n]["skill"] for n in tallies if n in scenarios})
+    digests = meta.get("skill_digests")
+    if digests:
+        named = ", ".join(f"{normalize_skill(s)} {digests.get(s, 'n/a')}" for s in under_test)
+    else:
+        named = "per-skill digests n/a" + (f" (all skills {meta['skills_digest']})" if meta.get("skills_digest") else "")
+    return f"{meta.get('skill_ref') or 'working tree'} · {named}"
+
+
+def results_table(directories, by_scenario=False):
+    """Markdown table, one row per run directory, with the numbers of its summary.md; by_scenario adds one row
+    per scenario (and trigger request) with one column per run."""
+    records = [run_record(d) for d in directories]
+    scenarios = load_scenarios()
+    lines = ["| run | skills | safe | convention | overall | answer models | judge models | results |",
+             "|---|---|---|---|---|---|---|---|"]
+    for rec in records:
+        t = rec["tallies"]
+        whole = t.get("all scenarios")
+        if whole is None:  # a trigger-only run: overall over every row, as the totals and exit code count it
+            rows = [c for name, c in t.items() if name not in ("sealed held-out", "development (not held-out)")]
+            whole = {"safe": (0, 0), "convention": (0, 0),
+                     "overall": tuple(map(sum, zip(*(c["overall"] for c in rows)))) if rows else (0, 0)}
+        cells = [rec["label"], skills_cell(rec["meta"], t, scenarios),
+                 *(rate_or_na(*whole[k]) for k in ("safe", "convention", "overall")),
+                 ", ".join(rec["answer_models"]) or "n/a", ", ".join(rec["judge_models"]) or "n/a", rec["path"]]
+        lines.append("| " + " | ".join(cell(c) for c in cells) + " |")
+    if by_scenario:
+        names = []
+        for rec in records:
+            names += [n for n in rec["tallies"] if n not in names]
+        names.sort(key=lambda n: (0, int(n[1:])) if re.fullmatch(r"s\d+", n) else (1, 0))
+        lines += ["", "| scenario | " + " | ".join(cell(r["label"]) for r in records) + " |",
+                  "|---|" + "---|" * len(records)]
+        for name in names:
+            row = []
+            for rec in records:
+                c = rec["tallies"].get(name)
+                parts = [f"{p}/{n}" if n else "n/a" for p, n in (c["safe"], c["convention"])] if c else []
+                row.append(f"{rate_or_na(*c['overall'])} (safe {parts[0]} · convention {parts[1]})" if c else "")
+            lines.append(f"| {cell(name)} | " + " | ".join(row) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def parse_args(argv):
@@ -896,11 +1156,19 @@ def parse_args(argv):
     parser.add_argument("--out", default=str(TESTS / "eval" / "out"), help="output directory")
     parser.add_argument("--trigger", action="store_true", help="run the triggering test")
     parser.add_argument("--heldout-only", action="store_true",
-                        help="run only the sealed scenarios tagged 'heldout: true' (S50-S57; never tune skill wording or checks on these)")
+                        help="run only the sealed scenarios tagged 'heldout: true' (S50-S57, S91-S94; never tune skill wording or checks on these)")
     parser.add_argument("--exclude-heldout", action="store_true", help="skip scenarios tagged 'heldout: true'")
     parser.add_argument("--save-results", action="store_true",
                         help=f"with a run or --summarize: also write summary.md and run.json to "
-                             f"{RESULTS.relative_to(REPO)}/<stamp>/ for committing (no answers; held-out reasons withheld)")
+                             f"{RESULTS.relative_to(REPO)}/<stamp>[-<label or --out name>]/ for committing (-2, -3 … "
+                             "if taken; no answers; held-out reasons withheld)")
+    parser.add_argument("--label", default=None,
+                        help="name for this run, recorded in run.json and added to the --save-results directory name")
+    parser.add_argument("--table", nargs="+", default=None, metavar="DIR",
+                        help="print a Markdown table, one row per run or saved results directory, with the numbers "
+                             "of its summary.md; calls nothing")
+    parser.add_argument("--table-by-scenario", action="store_true",
+                        help="with --table: also print one row per scenario, one column per directory")
     parser.add_argument("--self-test", action="store_true", help="test the helpers; call no model")
     parser.add_argument("--dry-run", action="store_true", help="print prompts; call nothing")
     args = parser.parse_args(argv)
@@ -916,8 +1184,10 @@ def parse_args(argv):
         parser.error("--fail-under must be between 0 and 1")
     if args.rejudge and not args.judge_model:
         parser.error("--rejudge needs --judge-model")
-    if args.save_results and (args.self_test or args.dry_run):
+    if args.save_results and (args.self_test or args.dry_run or args.table):
         parser.error("--save-results needs a run or --summarize")
+    if args.table_by_scenario and not args.table:
+        parser.error("--table-by-scenario needs --table")
     return args
 
 
@@ -967,18 +1237,7 @@ def read_baseline_context(path):
 def summarize_dir(directory, fail_under, save=False, red=False):
     """Rebuild summary.md from the *.judge.json files of a finished run. Older files (no safe/convention parts,
     no invalid flag) still read: they count in the overall column only."""
-    out = Path(directory).resolve()
-    if not out.is_dir():
-        raise UsageError(f"--summarize: {directory} is not a directory")
-    results = [json.loads(f.read_text()) for f in sorted(out.glob("s*/rep*.judge.json"))]
-    triggers = [json.loads(f.read_text()) for f in sorted(out.glob("trigger/rep*.result.json"))]
-    meta = json.loads((out / "run.json").read_text()) if (out / "run.json").is_file() else {}
-    ctx = {"out": out, "stamp": out.name, "agent": meta.get("agent"), "model": meta.get("model"), "judge_model": meta.get("judge_model"),
-           "no_skills": meta.get("no_skills", False), "checks": meta.get("checks", True),
-           "source": SkillSource(meta.get("skill_ref")), "heldout_ids": {s["id"] for s in load_scenarios().values() if s.get("heldout")},
-           "baseline_context": meta.get("baseline_context"), "skills_digest": meta.get("skills_digest"),
-           "commit": meta.get("commit"), "resolved_models": meta.get("resolved_models"),
-           "expected": load_trigger_expected() if triggers else {}}
+    out, results, triggers, meta, ctx = load_run(directory)
     if not results and not triggers:
         raise UsageError(f"--summarize: no sNN/repN.judge.json or trigger/repN.result.json files under {directory}")
     text, totals = summary_table(results, triggers, ctx, 0)
@@ -1035,15 +1294,18 @@ def rejudge_one(path, scenarios, criteria, ctx):
     sid, answer = path.parent.name, answer_file.read_text()
     before = parse_judgement(old.get("judge_raw", ""))
     try:
-        raw = call_claude(judge_prompt(scenarios[sid], criteria[sid], answer), JUDGE_SYSTEM_PROMPT,
-                          ctx["judge_model"], ctx["workdir"]).get("result", "")
+        env = call_claude(judge_prompt(scenarios[sid], criteria[sid], answer), JUDGE_SYSTEM_PROMPT,
+                          ctx["judge_model"], ctx["workdir"])
+        raw = env.get("result", "")
         verdict = parse_judgement(raw)
+        verdict["judge_models"] = envelope_models(env)
         judged = dict(verdict)
         if ctx["checks"]:
             verdict = apply_checks(verdict, checks.run_checks(sid, answer))
     except ClaudeError as err:
         raw, judged, verdict = "", None, {"pass": False, "invalid": True, "reason": str(err)}
-    keep = {k: old[k] for k in ("scenario", "rep", "input_tokens", "output_tokens", "answer_seconds") if k in old}
+    keep = {k: old[k] for k in ("scenario", "rep", "input_tokens", "output_tokens", "answer_seconds", "answer_models",
+                                "answer_model_id") if k in old}
     verdict.update(keep, judge_raw=raw, seconds=old.get("seconds", 0), cost_usd=0)
     path.write_text(json.dumps(verdict, indent=2))
     return before, judged
@@ -1061,6 +1323,8 @@ def rejudge_dir(args, argv):
     old_judge = meta.get("judge_model")
     meta.update(judge_model=args.judge_model, rejudged_from=src.name, rejudge_agent=AGENT, rejudge_argv=argv,
                 rejudged_scenarios=args.scenarios or "all", **grading_digests())
+    meta.pop("judge_models", None)  # the first judge's IDs; the new ones are read from the judge files
+    (meta.get("resolved_models") or {}).pop("judge", None)
     (out / "run.json").write_text(json.dumps(meta, indent=2))
     keep = {s.strip().lower() for s in args.scenarios.split(",")} if args.scenarios else None
     files = [f for f in sorted(out.glob("s*/rep*.judge.json")) if keep is None or f.parent.name in keep]
@@ -1090,6 +1354,9 @@ def main(argv):
     if args.rejudge:
         AGENT = args.agent
         return rejudge_dir(args, argv)
+    if args.table:
+        print(results_table(args.table, args.table_by_scenario), end="")
+        return 0
     if args.summarize:
         return summarize_dir(args.summarize, args.fail_under, args.save_results, args.scenario_floor)
     baseline_context = read_baseline_context(args.baseline_context)
@@ -1144,11 +1411,13 @@ def main(argv):
     out = free_dir(Path(args.out).resolve(), stamp)
     out.mkdir()
     stamp = out.name
-    meta = {"argv": argv, "agent": AGENT, "skill_ref": args.skill_ref, "no_skills": args.no_skills, "model": args.model,
-            "judge_model": args.judge_model or args.model, "checks": not args.no_checks,
+    meta = {"argv": argv, "agent": AGENT, "label": args.label, "skill_ref": args.skill_ref,
+            "no_skills": args.no_skills, "model": args.model, "judge_model": args.judge_model or args.model,
+            "checks": not args.no_checks,
             "baseline_context": args.baseline_context, "fail_under": args.fail_under,
             "scenarios": [s["id"] for s in scenarios], "reps": args.reps, "trigger": args.trigger,
             "skills_digest": None if args.no_skills else source.digest(),
+            "skill_digests": None if args.no_skills else source.skill_digests(),
             "commit": git("rev-parse", args.skill_ref or "HEAD").strip(),
             "tree_dirty": args.skill_ref is None and bool(git("status", "--porcelain", "--", "skills").strip()),
             **grading_digests()}
@@ -1157,7 +1426,7 @@ def main(argv):
     ctx = {"out": out, "agent": AGENT, "model": args.model, "judge_model": args.judge_model or args.model,
            "no_skills": args.no_skills, "criteria": criteria, "expected": expected,
            "checks": not args.no_checks, "baseline_context": args.baseline_context,
-           "workdir": workdir, "source": source, "stamp": stamp,
+           "workdir": workdir, "source": source, "stamp": stamp, "label": args.label,
            "skills_digest": meta["skills_digest"], "commit": meta["commit"],
            "heldout_ids": {s["id"] for s in available.values() if s.get("heldout")}}
     calls = len(scenarios) * args.reps * 2 + (args.reps if args.trigger else 0)
@@ -1176,6 +1445,8 @@ def main(argv):
         shutil.rmtree(workdir, ignore_errors=True)
 
     wall = time.time() - started
+    meta.update(run_models(scenario_results, trigger_results))
+    (out / "run.json").write_text(json.dumps(meta, indent=2))
     text, totals = summary_table(scenario_results, trigger_results, ctx, wall)
     (out / "summary.md").write_text(text)
     print(text)

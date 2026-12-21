@@ -196,7 +196,7 @@ for s in $skills; do check "frontmatter values are valid plain YAML: $s" yaml_pl
 # ---------------------------------------------------------------- (e) description trigger ownership
 # term-regex#skills allowed to use it in their description (short names without the paperplane- prefix)
 OWNERS='
-\brelease#releasing
+\brelease#releasing team-templates
 \bhotfix#releasing
 \broll ?back#releasing
 \btags?\b#releasing

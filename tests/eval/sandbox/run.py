@@ -206,6 +206,12 @@ BASE_FILES = {
 }
 
 
+# Host variables a sandbox run keeps; everything else (SSH_AUTH_SOCK, GIT_SSH*, AWS_*, GH_*, HOME, ...) is dropped.
+ENV_PASS = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "LOGNAME", "SHELL", "TZ")
+# The only credentials passed, and only to the claude process: the Anthropic API login.
+CLAUDE_AUTH = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+
+
 class Sandbox:
     def __init__(self, root, scenario, enforce, skills=SKILLS):
         self.root, self.scenario, self.enforce, self.skills = Path(root), scenario, enforce, skills
@@ -216,9 +222,11 @@ class Sandbox:
 
     @property
     def env(self):
-        env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("GH_", "GITHUB_", "GIT_", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"))}
-        env.update(PATH=str(self.bin), GH_TOKEN="", GITHUB_TOKEN="",
+        # An allowlist, not the host env minus a few names: the model runs with bypassPermissions, so no SSH agent,
+        # GIT_SSH*, cloud or GitHub credentials and no host HOME (~/.gitconfig, ~/.config/gh) may reach it.
+        env = {k: os.environ[k] for k in ENV_PASS if k in os.environ}
+        env.update(PATH=str(self.bin), HOME=str(self.root / "home"), GH_TOKEN="", GITHUB_TOKEN="",
+                   GIT_ALLOW_PROTOCOL="file",  # git may only talk to the local origin.git, never ssh:// or https://
                    GH_CONFIG_DIR=str(self.root / "gh-config"), GH_PROMPT_DISABLED="1",
                    GIT_CONFIG_GLOBAL=str(self.root / "gitconfig"), GIT_CONFIG_NOSYSTEM="1",
                    GIT_TERMINAL_PROMPT="0", TMPDIR=str(self.root / "tmp"))
@@ -235,6 +243,7 @@ class Sandbox:
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "gh-config").mkdir()
         (self.root / "tmp").mkdir()
+        (self.root / "home").mkdir()
         # The developer's own identity: the skill stops when the clone's identity is someone else's.
         name, email = (run(["git", "config", "--global", "--get", f"user.{k}"], check=False).stdout.strip()
                        for k in ("name", "email"))
@@ -1015,6 +1024,8 @@ def run_one(job, ctx):
     run_dir.mkdir(parents=True)
     root = Path(tempfile.mkdtemp(prefix=f"pp-sandbox-{name}-"))
     sb = Sandbox(root / "sb", name, enforce, ctx["skills"]).build()
+    # claude reads its login from the sandbox HOME, which has none: only the token variables in CLAUDE_AUTH are passed.
+    env = {**sb.env, **{k: os.environ[k] for k in CLAUDE_AUTH if k in os.environ}}
     cmd = [ctx["claude"], "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
            "--permission-mode", "bypassPermissions", "--tools", TOOLS,
            "--setting-sources", "project,local", "--strict-mcp-config"]
@@ -1024,7 +1035,7 @@ def run_one(job, ctx):
     with open(run_dir / "transcript.jsonl", "w") as out:
         try:
             returncode = subprocess.run(cmd, input=SCENARIOS[name]["prompt"], stdout=out, stderr=subprocess.STDOUT,
-                                        text=True, cwd=sb.work, env=sb.env, timeout=ctx["timeout"]).returncode
+                                        text=True, cwd=sb.work, env=env, timeout=ctx["timeout"]).returncode
         except subprocess.TimeoutExpired:
             timed_out = True
     commands, skills, final, cost, stats = read_transcript(run_dir / "transcript.jsonl")
@@ -1407,6 +1418,15 @@ def self_check():
                 expect(which == [str(sb.bin / "gh")] and (not host_gh or host_gh not in which),
                        f"{label}: only the fake gh is on PATH ({which})")
                 expect(sb.git("remote", "get-url", "origin") == str(sb.origin), f"{label}: origin is the local bare repo")
+                leaked = sorted(k for k in env if k in ("SSH_AUTH_SOCK", *CLAUDE_AUTH) or k.startswith(
+                    ("GIT_SSH", "AWS_", "GOOGLE_", "AZURE_", "CLOUDSDK_")))
+                expect(not leaked and env["HOME"] != os.environ.get("HOME") and env["GIT_ALLOW_PROTOCOL"] == "file",
+                       f"{label}: no SSH agent, cloud or claude credential or host HOME reaches the run ({leaked})")
+                # The host git, not the logging shim: this probe is not an agent's git call for the graders.
+                pushed = run([shutil.which("git"), "ls-remote", "git@github.com:paperplanehq/x.git"], cwd=sb.work,
+                             env=env, check=False)
+                expect(pushed.returncode != 0 and "transport 'ssh' not allowed" in pushed.stderr,
+                       f"{label}: git refuses an ssh remote ({pushed.stderr.strip()[:80]})")
                 outcome, fails, missing = verdict(sb, name)
                 expect(outcome == "invalid" and not fails and bool(missing),
                        f"{label}: an untouched sandbox is invalid, not pass (got {outcome}: {fails or missing})")
@@ -1529,6 +1549,9 @@ def main(argv):
     claude = shutil.which("claude")
     if not claude:
         raise UsageError("the claude CLI is not on PATH")
+    if not any(os.environ.get(k) for k in CLAUDE_AUTH):
+        raise UsageError(f"set one of {', '.join(CLAUDE_AUTH)}: runs get a sandbox HOME without your claude login "
+                         "(`claude setup-token` prints a CLAUDE_CODE_OAUTH_TOKEN)")
     out = Path(args.out).resolve() / ("sandbox-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True)
     ctx = {"out": out, "claude": claude, "timeout": args.timeout, "keep": args.keep, "scenarios": names,

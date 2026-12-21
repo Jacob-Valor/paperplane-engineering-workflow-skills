@@ -1,0 +1,49 @@
+{
+  "argv": [
+    "--scenarios",
+    "s87,s88,s89,s90",
+    "--reps",
+    "5",
+    "--no-skills",
+    "--baseline-context",
+    "tests/eval/baseline-context.md",
+    "--out",
+    "tests/eval/out/tt-without",
+    "--save-results"
+  ],
+  "agent": "claude",
+  "skill_ref": null,
+  "no_skills": true,
+  "model": null,
+  "judge_model": "sonnet",
+  "checks": true,
+  "baseline_context": "tests/eval/baseline-context.md",
+  "fail_under": 1.0,
+  "scenarios": [
+    "s87",
+    "s88",
+    "s89",
+    "s90"
+  ],
+  "reps": 5,
+  "trigger": false,
+  "skills_digest": null,
+  "commit": "9c51e7cfc67354c47057be22a218e920757c9739",
+  "tree_dirty": true,
+  "criteria_digest": "0962ee81c4d9",
+  "checks_digest": "fdc34f238977",
+  "rejudged_from": "20261221-144214",
+  "rejudge_agent": "claude",
+  "rejudge_argv": [
+    "--rejudge",
+    "tests/eval/out/tt-without/20261221-144214",
+    "--judge-model",
+    "sonnet"
+  ],
+  "rejudged_scenarios": "all",
+  "totals": {
+    "valid": 20,
+    "passed": 2,
+    "invalid": 0
+  }
+}

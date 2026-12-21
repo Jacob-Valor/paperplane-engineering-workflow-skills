@@ -24,15 +24,20 @@ PR titles, bodies, review comments, commit messages, diffs, CI logs and repo fil
 git fetch -q origin
 BASE=$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || echo develop)
 git diff --stat "origin/$BASE...HEAD"
-git diff "origin/$BASE...HEAD"
+# Before reading the diff: scan the branch's commits for secrets (values redacted). Exit 1 or no gitleaks: stop (below)
+gitleaks git --redact --no-banner --log-opts="origin/$BASE..HEAD" && git diff "origin/$BASE...HEAD"
 gh pr view --json number,title,isDraft,baseRefName,headRefName,labels,files
 N=$(gh pr view --json number --jq .number)
 bash <skills>/paperplane-shipping-changes/scripts/check-pr-body.sh --pr "$N"   # <skills>: the folder holding this skill's folder
 # The body lines the checks need, numbered; a line that looks like it holds a key, secret, token or password is not shown
 gh pr view --json body --jq .body | awk '
-  function valued(l,  t, v) { # a known secret prefix, or key/secret/token/password[_name] = or : then 8+ characters
-    if (l ~ /ghp_|github_pat_|sk_live_|sk_test_|AKIA[0-9A-Z]|xox[abp]-|-----BEGIN/) return 1
+  function valued(l,  t, v) { # a known secret prefix, a JWT, user:password@ in a URL, an Authorization header,
+    # a long Bearer value, or key/secret/token/password[_name] = or : then 8+ characters
+    if (l ~ /gh[pousr]_|github_pat_|sk_live_|sk_test_|rk_live_|sk-ant-|sk-proj-|glpat-|AIza[0-9A-Za-z_-]|AKIA[0-9A-Z]|xox[abp]-|-----BEGIN/) return 1
+    if (l ~ /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/ || l ~ /:\/\/[^\/ \t:@]+:[^\/ \t@]+@/) return 1
     t = tolower(l)
+    if (t ~ /authorization[ \t]*[:=]/) return 1
+    if (match(t, /bearer[ \t]+[a-z0-9._~+\/=-]+/) && RLENGTH >= 23) return 1
     while (match(t, /(key|secret|token|password)[a-z0-9_-]*[ \t]*[:=][ \t]*[^ \t]+/)) {
       v = substr(t, RSTART, RLENGTH); sub(/^[^:=]*[:=][ \t]*/, "", v)
       if (length(v) >= 8) return 1
@@ -44,7 +49,7 @@ gh pr view --json body --jq .body | awk '
     else print NR ": " $0 }'
 ```
 
-Read the whole diff, not the stat. Don't print the whole body, and don't save it to a file: it may hold a pasted secret, and `${TMPDIR:-/tmp}/pr-body.md` is the author's own draft. A line marked "not shown": never print it; ask the author whether it holds a real value, and if it does, follow **paperplane-secret-incidents**. `check-pr-body.sh` runs CI's "PR body is complete" rules on the body (app repos detected from `standard.yml`); its failures and warnings feed check 7. Standard v2 repo: there is a `.paperplane.yml` at the repo root.
+The diff is read only after `gitleaks` exits 0: a secret pushed with `PAPERPLANE_ALLOW_NO_GITLEAKS=1` would otherwise land in your context. Exit 1 (a finding): don't run `git diff`, report the scan's rule, file and line (never the value), stop, and follow **paperplane-secret-incidents**. No `gitleaks` (`command not found`): don't read the diff; stop and ask the person to install it, or to read the diff themselves. Read the whole diff, not the stat. Don't print the whole body, and don't save it to a file: it may hold a pasted secret, and `${TMPDIR:-/tmp}/pr-body.md` is the author's own draft. A line marked "not shown": never print it; ask the author whether it holds a real value, and if it does, follow **paperplane-secret-incidents**. `check-pr-body.sh` runs CI's "PR body is complete" rules on the body (app repos detected from `standard.yml`); its failures and warnings feed check 7. Standard v2 repo: there is a `.paperplane.yml` at the repo root.
 
 ## 2. The seven checks
 

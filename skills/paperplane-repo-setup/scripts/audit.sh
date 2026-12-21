@@ -230,6 +230,18 @@ elif has "$wfs" paperplane-ready.yml || has "$wfs" paperplane-merge-back.yml; th
   if [ -n "$stale" ]; then report WARN pr-automation-current "missing or differs from the skill's assets:$stale; rerun cp -R <repo-setup>/assets/.github/. .github/"
   else report PASS pr-automation-current "same as the skill's assets"; fi
 fi
+# A repo with a deploy workflow: the production environment (unit-deploy.yml deploys prod into `production`) needs
+# required reviewers, or a dispatched or re-run deploy reaches production with no person approving. The CTO's
+# setting, so only a WARN. Names come from the API's list; nothing is put into an API path.
+if has "$wfs" deploy.yml || has "$wfs" deploy.yaml; then
+  if prod=$(api "repos/$repo/environments?per_page=100" --jq '[.environments[]? | select(.name | ascii_downcase | . == "production" or . == "prod")]
+      | sort_by(.name | ascii_downcase != "production") | first // empty
+      | "\([.protection_rules[]? | select(.type == "required_reviewers") | .reviewers // [] | length] | add // 0) \(.name)"'); then
+    if [ -z "$prod" ]; then report WARN prod-environment "no production environment, but a deploy workflow is in .github/workflows; create the production environment with required reviewers (the CTO)"
+    elif [ "${prod%% *}" -gt 0 ]; then report PASS prod-environment "${prod#* } requires a reviewer (${prod%% *})"
+    else report WARN prod-environment "a dispatched or re-run deploy reaches production without a person; add required reviewers (the CTO) to the ${prod#* } environment"; fi
+  else report WARN prod-environment "cannot read environments (needs admin read): $(lasterr)"; fi
+fi
 if raw .omp/hooks/pre/paperplane-guard.ts >/dev/null; then report PASS omp-guard "committed in .omp/hooks/pre/paperplane-guard.ts"
 else report WARN omp-guard "no .omp/hooks/pre/paperplane-guard.ts $on (omp ignores Claude Code hooks); $fix"; fi
 if has "$root" AGENTS.md && agents=$(raw AGENTS.md); then

@@ -9,14 +9,16 @@
 #                       the omp adapter .omp/hooks/pre/paperplane-guard.ts (omp ignores Claude Code
 #                       hooks); commit all three files. Run it again to refresh the copies.
 # Keeps every other setting. Running it again does not add a second entry.
-# The installed command fails closed: if the guard script is missing or moved, or exits with anything
-# but 0 (allow) or 2 (block), it exits 2 (block).
+# The installed command fails closed: if the guard script is missing or moved, its SHA-256 is not the one
+# pinned in the command at install time (a checkout, pull or edit changed it), or it exits with anything
+# but 0 (allow) or 2 (block), it exits 2 (block). After a reviewed guard update (pnpm dlx skills update -g),
+# run hooks/reinstall-hooks.sh (or, for --commit, pull the updated .claude/settings.json) and restart.
 # --uninstall removes only the paperplane guard entries (and the --commit copy).
 # Exit codes: 0 done · 1 settings file unreadable or not writable ·
-#             2 usage error, not in a git repo, or neither jq nor python3
+#             2 usage error, not in a git repo, neither jq nor python3, or neither sha256sum nor shasum
 set -uo pipefail
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 scope=project
 uninstall=0
 for arg in "$@"; do
@@ -31,12 +33,29 @@ for arg in "$@"; do
 done
 
 guard="$(cd "$(dirname "$0")" && pwd)/claude-guard.sh"
+# The hook command pins the guard's SHA-256. The guard file is read on every call, and a checkout, pull or
+# edit (git switch, gh pr checkout of a branch that changes it) could swap in other code; Claude Code loads
+# hook commands once per session, so the pin in the command is the one from install time.
+sha=$({ sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } <"$guard")
+sha=${sha%% *}
+[ "${#sha}" -eq 64 ] || { echo "needs sha256sum or shasum to pin the guard's hash"; exit 2; }
 # Claude Code treats "command not found" (127) and any exit but 2 as non-blocking, so a moved or crashing
 # guard would switch every check off. The command checks the file itself and turns any other exit into 2.
+# It reads the file once, hashes what it read and runs that same text (bash -c, $0 = the file), so the file
+# cannot change between the check and the run. Plain POSIX sh: Claude Code may run it with dash.
 missing_msg='paperplane guard missing; refusing to run unchecked (re-run install-claude-hook.sh)'
-# shellcheck disable=SC2016  # expanded by the shell that runs the hook
-run='bash "$f" || { s=$?; [ "$s" -eq 2 ] || echo "paperplane guard failed (exit $s); refusing to run the call unchecked" >&2; exit 2; }'
-command="f=$(printf '%q' "$guard"); [ -f \"\$f\" ] || { echo \"$missing_msg: \$f\" >&2; exit 2; }; $run"
+changed_msg='paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked. If it is a reviewed guard update, re-run install-claude-hook.sh (or pull the updated .claude/settings.json) and restart the session'
+# The changed-guard message ends with the command that reinstalls every hook from this skill folder. It sits
+# inside the hook's echo "...", so \ " $ ` are escaped; printf %q keeps the path one shell word.
+dq() { printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'; }
+reinstall="$(dirname "$guard")/reinstall-hooks.sh"
+fix=$(dq "bash $(printf '%q' "$reinstall")")
+run_for() { # run_for <escaped text appended to the changed-guard message>
+  # shellcheck disable=SC2016  # expanded by the shell that runs the hook
+  printf '%s' 'g=$(cat -- "$f"; echo x); g=${g%x}; h=$(printf %s "$g" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; }); [ "${h%% *}" = "$p" ] || { echo "'"$changed_msg"': $f. '"$1"'" >&2; exit 2; }; bash -c "$g" "$f" || { s=$?; [ "$s" -eq 2 ] || echo "paperplane guard failed (exit $s); refusing to run the call unchecked" >&2; exit 2; }'
+}
+run=$(run_for "To install it: $fix and restart the session")
+command="f=$(printf '%q' "$guard"); p=$sha; [ -f \"\$f\" ] || { echo \"$missing_msg: \$f\" >&2; exit 2; }; $run"
 
 if [ "$scope" = user ]; then
   [ -n "${HOME:-}" ] || { echo "HOME is not set"; exit 2; }
@@ -49,8 +68,14 @@ if [ "$scope" = commit ]; then
   file="$root/.claude/settings.json"
   vendored="$root/.claude/hooks/paperplane-guard.sh"
   omp_hook="$root/.omp/hooks/pre/paperplane-guard.ts"
+  # Teammates run this command too: a skills folder under $HOME is named from their $HOME.
+  # shellcheck disable=SC2016  # $HOME is expanded by the hook, on the teammate's machine
+  case "$reinstall" in
+    "${HOME:-/nonexistent}"/*) fix=$(dq "bash ")'$HOME'$(dq "$(printf '%q' "${reinstall#"$HOME"}")") ;;
+  esac
+  run=$(run_for "To install it: $fix in this repo (or pull the updated .claude/settings.json) and restart the session")
   # shellcheck disable=SC2016  # Claude Code expands $CLAUDE_PROJECT_DIR when it runs the hook
-  command='f="$CLAUDE_PROJECT_DIR/.claude/hooks/paperplane-guard.sh"; [ -f "$f" ] || { echo "'"$missing_msg"': $f" >&2; exit 2; }; '"$run"
+  command='f="$CLAUDE_PROJECT_DIR/.claude/hooks/paperplane-guard.sh"; p='"$sha"'; [ -f "$f" ] || { echo "'"$missing_msg"': $f" >&2; exit 2; }; '"$run"
 fi
 
 if [ -s "$file" ]; then
@@ -60,10 +85,11 @@ else
   current='{}'
 fi
 
-# An entry is ours when its command runs paperplane-shipping-changes/hooks/claude-guard.sh
-# or the --commit copy .claude/hooks/paperplane-guard.sh.
+# An entry is ours when its command runs paperplane-shipping-changes/hooks/claude-guard.sh or the
+# --commit copy .claude/hooks/paperplane-guard.sh, or carries the missing-guard message (a guard installed
+# from another folder): a stale entry with an old pinned hash would otherwise block every call.
 jq_prog='
-def ours: (.command? // "") | type == "string" and test("paperplane-shipping-changes/hooks/claude-guard\\.sh|\\.claude/hooks/paperplane-guard\\.sh");
+def ours: (.command? // "") | type == "string" and test("paperplane-shipping-changes/hooks/claude-guard\\.sh|\\.claude/hooks/paperplane-guard\\.sh|paperplane guard missing; refusing to run unchecked");
 def strip:
   if (.hooks.PreToolUse | type) == "array" then
     .hooks.PreToolUse |= map(
@@ -87,7 +113,7 @@ if not isinstance(d, dict):
     raise SystemExit("settings file is not a JSON object")
 def ours(h):
     c = h.get("command") if isinstance(h, dict) else None
-    return isinstance(c, str) and re.search(r"paperplane-shipping-changes/hooks/claude-guard\.sh|\.claude/hooks/paperplane-guard\.sh", c) is not None
+    return isinstance(c, str) and re.search(r"paperplane-shipping-changes/hooks/claude-guard\.sh|\.claude/hooks/paperplane-guard\.sh|paperplane guard missing; refusing to run unchecked", c) is not None
 hooks = d.get("hooks")
 if isinstance(hooks, dict) and isinstance(hooks.get("PreToolUse"), list):
     kept = []
@@ -129,7 +155,10 @@ if [ "$scope" = commit ]; then
     rm -f "$vendored" "$omp_hook" || { echo "cannot remove $vendored or $omp_hook"; exit 1; }
   else
     mkdir -p "$(dirname "$vendored")" && cat "$guard" >"$vendored" || { echo "cannot write $vendored"; exit 1; }
-    mkdir -p "$(dirname "$omp_hook")" && cat "$(dirname "$guard")/omp-guard.ts" >"$omp_hook" || { echo "cannot write $omp_hook"; exit 1; }
+    # the omp adapter with the same hash pinned
+    ts=$(sed "s/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"$sha\";/" "$(dirname "$guard")/omp-guard.ts") \
+      && case "$ts" in *"const GUARD_SHA256 = \"$sha\";"*) ;; *) false ;; esac \
+      && mkdir -p "$(dirname "$omp_hook")" && printf '%s\n' "$ts" >"$omp_hook" || { echo "cannot write $omp_hook"; exit 1; }
   fi
 fi
 if [ "$uninstall" -eq 1 ]; then

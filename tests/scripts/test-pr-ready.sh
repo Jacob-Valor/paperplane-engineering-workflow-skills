@@ -179,6 +179,10 @@ STRIPE_KEY=@STRIPE_FAKE@
 token: ghp_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE
 -----BEGIN PRIVATE KEY-----
 api_key = "FAKE_VALUE_0123456789"
+@MORE_FAKES@
+Authorization checks now run on every route.
+Bearer tokens are now checked for expiry.
+See https://example.com/docs for the flow.
 
 ## Risk
 Password reset email copy could change. Not done: Android device.
@@ -186,19 +190,29 @@ EOF
 # The fake Stripe key is assembled at run time so the repo's own secret scan stays clean.
 stripe_fake="sk_""live_FAKEFAKEFAKE"
 sed "s/@STRIPE_FAKE@/$stripe_fake/" "$body_file" > "$body_file.tmp" && mv "$body_file.tmp" "$body_file"
+# One line per other value pattern, with a label the key/secret/token/password rule does not match.
+more_fakes=("gh""o_FAKEFAKEFAKEFAKE" "gh""s_FAKEFAKEFAKEFAKE" "gh""u_FAKEFAKEFAKEFAKE" "gh""r_FAKEFAKEFAKEFAKE"
+  "sk-""ant-api03-FAKEFAKEFAKE" "sk-""proj-FAKEFAKEFAKE" "glp""at-FAKEFAKEFAKE" "AI""zaFAKEFAKEFAKEFAKE"
+  "rk_""live_FAKEFAKEFAKE" "ey""JhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.FAKE" "Authorization: Basic FAKEFAKEFAKE"
+  "curl -H 'Bearer FAKEFAKEFAKEFAKEFAKE'" "https://deploy:FAKEPASS@registry.example.com")
+printf 'seen in the run: %s\n' "${more_fakes[@]}" > "$work/more-fakes"
+awk -v f="$work/more-fakes" '$0 == "@MORE_FAKES@" { while ((getline l < f) > 0) print l; next } 1' "$body_file" > "$body_file.tmp" &&
+  mv "$body_file.tmp" "$body_file"
 filtered=$(awk "$filter" "$body_file")
 for l in "Design tokens now come from the theme package." "Fixes the auth token refresh on resume." \
+         "Authorization checks now run on every route." "Bearer tokens are now checked for expiry." \
+         "See https://example.com/docs for the flow." \
          "- iOS: iPhone 15 Pro sim, iOS 26, hardware keyboard on" "- Android: monkey test for 10 minutes on Pixel 8" \
          "Password reset email copy could change. Not done: Android device."; do
   if printf '%s\n' "$filtered" | grep -qxF -- "$(grep -nxF -- "$l" "$body_file" | cut -d: -f1): $l"; then
     pass=$((pass+1)); echo "ok   pr-ready filter shows: $l"
   else fail=$((fail+1)); echo "FAIL pr-ready filter hides a benign line: $l"; printf '%s\n' "$filtered" | sed 's/^/     /'; fi
 done
-for v in "$stripe_fake" ghp_FAKE 'BEGIN PRIVATE' FAKE_VALUE; do
+for v in "$stripe_fake" ghp_FAKE 'BEGIN PRIVATE' FAKE_VALUE "${more_fakes[@]}"; do
   if printf '%s\n' "$filtered" | grep -qF -- "$v"; then fail=$((fail+1)); echo "FAIL pr-ready filter shows a value-like line: $v"
   else pass=$((pass+1)); echo "ok   pr-ready filter hides: $v"; fi
 done
-check "pr-ready filter: hidden lines say so" "$(printf '%s\n' "$filtered" | grep -c 'not shown')" 4
+check "pr-ready filter: hidden lines say so" "$(printf '%s\n' "$filtered" | grep -c 'not shown')" $((4 + ${#more_fakes[@]}))
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

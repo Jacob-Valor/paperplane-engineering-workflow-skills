@@ -16,6 +16,10 @@ check() { # check <name> <test-expression...>
   else fail=$((fail+1)); echo "FAIL $name"; fi
 }
 in_dir() { local d=$1; shift; (cd "$d" && "$@"); }
+sha_of() { local h; h=$({ sha256sum 2>/dev/null || shasum -a 256; } < "$1"); printf '%s' "${h%% *}"; }
+pin_ts() { # pin_ts <dest> <guard file>: the omp adapter with that guard's hash pinned, as the installers write it
+  sed "s/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"$(sha_of "$2")\";/" "$H/omp-guard.ts" > "$1"
+}
 
 work=$(mktemp -d); trap 'rm -rf "$work" /tmp/pp-test-out.$$' EXIT
 cd "$work" || exit 1
@@ -24,6 +28,7 @@ export PAPERPLANE_ALLOW_NO_GITLEAKS=1  # the hook blocks without gitleaks otherw
 # Tools for the "no jq" runs: everything the scripts need except jq.
 nojq="$work/nojq-bin"; mkdir "$nojq"
 for c in python3 git mkdir mv cat rm dirname sed chmod; do ln -s "$(command -v "$c")" "$nojq/$c"; done
+for c in sha256sum shasum; do command -v "$c" >/dev/null && ln -s "$(command -v "$c")" "$nojq/$c"; done
 
 # ---------------------------------------------------------------- git hook
 git init -q --bare origin.git
@@ -587,7 +592,7 @@ expect "installer: --commit outside a repo" 2 in_dir "$work" bash "$H/install-cl
 
 # ---------------------------------------------------------------- omp adapter (omp ignores Claude Code hooks)
 expect "installer: --commit adds the omp adapter" 0 in_dir "$cr" bash "$H/install-claude-hook.sh" --commit
-check "installer: --commit omp adapter is omp-guard.ts" cmp -s "$H/omp-guard.ts" "$cr/.omp/hooks/pre/paperplane-guard.ts"
+check "installer: --commit omp adapter is omp-guard.ts with the guard's hash pinned" bash -c "sed 's/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"\";/' '$cr/.omp/hooks/pre/paperplane-guard.ts' | cmp -s '$H/omp-guard.ts' -"
 check "installer: --commit names the omp adapter to commit" grep -qF '.omp/hooks/pre/paperplane-guard.ts' /tmp/pp-test-out.$$
 if command -v bun >/dev/null 2>&1; then
   # Load the adapter the way omp does (default-export factory, pi.on("tool_call")) and call the handler.
@@ -1072,7 +1077,7 @@ for c in 'gh repo delete o/r --yes' 'gh repo archive o/r' 'gh repo rename new' '
          'gh release delete prod-1' 'gh release edit prod-1 --draft=false' 'gh ruleset delete 1' 'gh pr review 1 -ab x' 'gh pr review 1 -a' 'gh pr review 1 -ac' 'gh pr review 1 --approve=true'; do
   expect "guard blocks: $c" 2 guard "$c" "$R"
 done
-for c in 'gh repo view' 'gh repo clone o/r' 'gh secret list' 'gh variable list' 'gh workflow list' 'gh workflow run ci.yml' 'gh release list' 'gh release view prod-1' 'gh ruleset list' 'gh ruleset view 3' 'gh pr review 1 -b "all good"' 'gh pr review 1 -ba' 'gh pr review 1 -c -b x' 'gh pr review 1 --request-changes -b x'; do
+for c in 'gh repo view' 'gh repo clone o/r' 'gh secret list' 'gh variable list' 'gh workflow list' 'gh workflow view ci.yml' 'gh release list' 'gh release view prod-1' 'gh ruleset list' 'gh ruleset view 3' 'gh pr review 1 -b "all good"' 'gh pr review 1 -ba' 'gh pr review 1 -c -b x' 'gh pr review 1 --request-changes -b x'; do
   expect "guard allows: $c" 0 guard "$c" "$R"
 done
 
@@ -1157,11 +1162,13 @@ expect "installer: --user command fails closed when the guard is missing" 2 bash
 check "installer: --user missing-guard message says what is wrong" grep -q 'paperplane guard' /tmp/pp-test-out.$$
 expect "installer: --user command fails closed under bash too" 2 bash -c "echo '{}' | bash -c '$(fc_cmd "$fc_home/.claude/settings.json" 'Edit|Write|MultiEdit|NotebookEdit' | sed "s/'/'\\\\''/g")'"
 mv "$hk/claude-guard.sh.moved" "$hk/claude-guard.sh"
-mv "$hk/claude-guard.sh" "$hk/claude-guard.sh.real"; printf 'exit 1\n' > "$hk/claude-guard.sh"
+# (re-installed after each swap, so the pinned hash matches and the guard's own exit code is what is tested)
+mv "$hk/claude-guard.sh" "$hk/claude-guard.sh.real"; printf 'exit 1\n' > "$hk/claude-guard.sh"; env HOME="$fc_home" bash "$hk/install-claude-hook.sh" --user >/dev/null
 expect "installer: --user command blocks when the guard crashes (exit 1)" 2 bash -c "echo '{}' | sh -c '$(fc_cmd "$fc_home/.claude/settings.json" Bash | sed "s/'/'\\\\''/g")'"
 check "installer: crash message names the exit code" grep -q 'paperplane guard failed (exit 1)' /tmp/pp-test-out.$$
-printf 'exit 0\n' > "$hk/claude-guard.sh"
+printf 'exit 0\n' > "$hk/claude-guard.sh"; env HOME="$fc_home" bash "$hk/install-claude-hook.sh" --user >/dev/null
 expect "installer: --user command still allows when the guard exits 0" 0 bash -c "echo '{}' | sh -c '$(fc_cmd "$fc_home/.claude/settings.json" Bash | sed "s/'/'\\\\''/g")'"
+check "installer: re-installing from a folder not named paperplane-shipping-changes replaces its entry (no stale pinned hash left)" test "$(jq '[.hooks.PreToolUse[] | select(.matcher == "Bash")] | length' "$fc_home/.claude/settings.json")" = 1
 mv "$hk/claude-guard.sh.real" "$hk/claude-guard.sh"
 
 fc_proj="$work/fc-proj"; git init -q "$fc_proj"
@@ -1178,8 +1185,10 @@ expect "installer: --commit command blocks while the guard exists" 2 env CLAUDE_
 rm "$fc_com/.claude/hooks/paperplane-guard.sh"
 expect "installer: --commit command fails closed when the vendored guard is missing" 2 env CLAUDE_PROJECT_DIR="$fc_com" bash -c "echo '{}' | sh -c '$(fc_cmd "$fc_com/.claude/settings.json" Bash | sed "s/'/'\\\\''/g")'"
 expect "installer: --commit command fails closed when CLAUDE_PROJECT_DIR is unset" 2 env -u CLAUDE_PROJECT_DIR bash -c "echo '{}' | sh -c '$(fc_cmd "$fc_com/.claude/settings.json" Bash | sed "s/'/'\\\\''/g")'"
-mkdir -p "$fc_com/.claude/hooks"; printf 'exit 3\n' > "$fc_com/.claude/hooks/paperplane-guard.sh"
+mv "$hk/claude-guard.sh" "$hk/claude-guard.sh.real"; printf 'exit 3\n' > "$hk/claude-guard.sh"; in_dir "$fc_com" bash "$hk/install-claude-hook.sh" --commit >/dev/null
 expect "installer: --commit command blocks when the vendored guard exits 3" 2 env CLAUDE_PROJECT_DIR="$fc_com" bash -c "echo '{}' | sh -c '$(fc_cmd "$fc_com/.claude/settings.json" Bash | sed "s/'/'\\\\''/g")'"
+check "installer: --commit crash message names the exit code" grep -q 'paperplane guard failed (exit 3)' /tmp/pp-test-out.$$
+mv "$hk/claude-guard.sh.real" "$hk/claude-guard.sh"
 rm -rf "$fc_com/.claude/hooks"
 
 # --- installer: the second matcher, idempotence, merging with other hooks, uninstall
@@ -1221,7 +1230,7 @@ expect "guard allows the suggested commit command" 0 guard 'git add -u -- .claud
 nojp="$work/nojp-bin"; mkdir "$nojp"; ln -s "$(command -v cat)" "$nojp/cat"
 bashj='{"tool_name":"Bash","tool_input":{"command":"git push --force"},"cwd":"/tmp"}'
 expect "guard without jq and python3: a Bash call fails closed" 2 bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
-check "guard without jq and python3: message names the missing tools" bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh' 2>&1 | grep -q 'jq or python3'"
+check "guard without python3: message names the missing tool" bash -c "printf '%s' '$bashj' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh' 2>&1 | grep -q 'needs python3'"
 expect "guard without jq and python3: an Edit call fails closed" 2 bash -c "printf '%s' '{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"a\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 expect "guard without jq and python3: another tool passes" 0 bash -c "printf '%s' '{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 expect "guard without jq and python3: empty input passes" 0 bash -c "printf '' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
@@ -1246,18 +1255,18 @@ if command -v bun >/dev/null 2>&1; then
   }
   oa="$work/omp-alone"; mkdir -p "$oa"; cp "$H/omp-guard.ts" "$oa/paperplane-guard.ts"
   check "omp adapter: a missing guard blocks bash calls" bash -c "$(declare -f omp_call2); omp_call2 '$oa/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -q '^block: .*guard'"
-  ob="$work/omp-broken"; mkdir -p "$ob"; cp "$H/omp-guard.ts" "$ob/paperplane-guard.ts"; printf '#!/bin/sh\nexit 1\n' > "$ob/paperplane-guard.sh"
-  check "omp adapter: a guard that fails (exit 1) blocks" bash -c "$(declare -f omp_call2); omp_call2 '$ob/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -q '^block: '"
-  printf '#!/bin/sh\nkill -9 $$\n' > "$ob/paperplane-guard.sh"
-  check "omp adapter: a guard killed by a signal blocks" bash -c "$(declare -f omp_call2); omp_call2 '$ob/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -q '^block: '"
-  og="$work/omp-real"; mkdir -p "$og"; cp "$H/omp-guard.ts" "$og/paperplane-guard.ts"; cp "$H/claude-guard.sh" "$og/paperplane-guard.sh"
+  ob="$work/omp-broken"; mkdir -p "$ob"; printf '#!/bin/sh\nexit 1\n' > "$ob/paperplane-guard.sh"; pin_ts "$ob/paperplane-guard.ts" "$ob/paperplane-guard.sh"
+  check "omp adapter: a guard that fails (exit 1) blocks" bash -c "$(declare -f omp_call2); omp_call2 '$ob/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -q '^block: paperplane guard: the guard exited 1'"
+  ob2="$work/omp-killed"; mkdir -p "$ob2"; printf '#!/bin/sh\nkill -9 $$\n' > "$ob2/paperplane-guard.sh"; pin_ts "$ob2/paperplane-guard.ts" "$ob2/paperplane-guard.sh"
+  check "omp adapter: a guard killed by a signal blocks" bash -c "$(declare -f omp_call2); omp_call2 '$ob2/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -q '^block: paperplane guard: could not run'"
+  og="$work/omp-real"; mkdir -p "$og"; pin_ts "$og/paperplane-guard.ts" "$H/claude-guard.sh"; cp "$H/claude-guard.sh" "$og/paperplane-guard.sh"
   check "omp adapter: still allows a harmless command" bash -c "$(declare -f omp_call2); omp_call2 '$og/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -qx allow"
   check "omp adapter: edit of a protected file is blocked" bash -c "$(declare -f omp_call2); omp_call2 '$og/paperplane-guard.ts' edit '{\"path\":\".claude/settings.json\"}' '$work' | grep -q '^block: '"
   check "omp adapter: write of a protected file is blocked" bash -c "$(declare -f omp_call2); omp_call2 '$og/paperplane-guard.ts' write '{\"file_path\":\"$work/.husky/pre-push\"}' '$work' | grep -q '^block: '"
   check "omp adapter: edit of another file is allowed" bash -c "$(declare -f omp_call2); omp_call2 '$og/paperplane-guard.ts' edit '{\"path\":\"src/a.ts\"}' '$work' | grep -qx allow"
   ofake="$work/omp-fake-cwd"; git init -q "$ofake"; mkdir -p "$ofake/.claude/hooks"; : > "$ofake/.claude/hooks/paperplane-guard.sh"
   check "omp adapter: an empty guard in the call's cwd does not replace its own" bash -c "$(declare -f omp_call2); omp_call2 '$oa/paperplane-guard.ts' bash '{\"command\":\"git push --force\"}' '$ofake' | grep -q '^block: '"
-  oc="$work/omp-commit"; mkdir -p "$oc/.omp/hooks/pre" "$oc/.claude/hooks"; cp "$H/omp-guard.ts" "$oc/.omp/hooks/pre/paperplane-guard.ts"; cp "$H/claude-guard.sh" "$oc/.claude/hooks/paperplane-guard.sh"
+  oc="$work/omp-commit"; mkdir -p "$oc/.omp/hooks/pre" "$oc/.claude/hooks"; pin_ts "$oc/.omp/hooks/pre/paperplane-guard.ts" "$H/claude-guard.sh"; cp "$H/claude-guard.sh" "$oc/.claude/hooks/paperplane-guard.sh"
   check "omp adapter (--commit layout): finds the repo's guard from its own folder" bash -c "$(declare -f omp_call2); omp_call2 '$oc/.omp/hooks/pre/paperplane-guard.ts' bash '{\"command\":\"git push --force\"}' '$ofake' | grep -q '^block: .*force push'"
   check "omp adapter (--commit layout): allows a harmless command" bash -c "$(declare -f omp_call2); omp_call2 '$oc/.omp/hooks/pre/paperplane-guard.ts' bash '{\"command\":\"ls\"}' '$work' | grep -qx allow"
 fi
@@ -1437,7 +1446,7 @@ timed "perf: 450 cd commands are cheap (no forks)" 10 0 "$(printf 'cd /tmp; %.0s
 
 # ================================================================ round 3: review findings 3-11
 # --- the guard's own installers run unread (SKILL.md tells agents to run them); --uninstall is refused
-for c in "bash $H/install-git-hook.sh" "bash $H/install-claude-hook.sh --commit" "bash $H/install-omp-hook.sh" "$H/install-git-hook.sh --block-force-push" "cd $H && bash install-git-hook.sh"; do
+for c in "bash $H/install-git-hook.sh" "bash $H/install-claude-hook.sh --commit" "bash $H/install-omp-hook.sh" "$H/install-git-hook.sh --block-force-push" "cd $H && bash install-git-hook.sh" "bash $H/reinstall-hooks.sh"; do
   expect "guard allows the guard's installer: $c" 0 guard "$c" "$feat_wt"
 done
 for c in "bash $H/install-omp-hook.sh --uninstall" "bash $H/install-git-hook.sh --uninstall" "bash $H/install-claude-hook.sh --user --uninstall" "$H/install-claude-hook.sh --uninstall" "bash $H/install-git-hook.sh \$ARG"; do
@@ -1445,6 +1454,8 @@ for c in "bash $H/install-omp-hook.sh --uninstall" "bash $H/install-git-hook.sh 
 done
 fakei="$work/fake-installer"; mkdir -p "$fakei"; printf '#!/bin/sh\ngit push origin main\n' > "$fakei/install-git-hook.sh"
 expect "guard reads an install-git-hook.sh outside its own folder" 2 guard "bash $fakei/install-git-hook.sh" "$feat_wt"
+printf '#!/bin/sh\ngit push origin main\n' > "$fakei/reinstall-hooks.sh"
+expect "guard reads a reinstall-hooks.sh outside its own folder" 2 guard "bash $fakei/reinstall-hooks.sh" "$feat_wt"
 
 # --- a pre-push hook under core.hooksPath is protected like .git/hooks/pre-push
 mkdir -p "$pr/.githooks"; : > "$pr/.githooks/pre-push"
@@ -1529,6 +1540,199 @@ for c in "bash $rc_script" "bash $rc_script --check"; do
   expect "guard allows the conflict helper on a feature branch: ${c##*/}" 0 guard "$c" "$feat_wt"
 done
 expect "guard still blocks the push the helper prints, if aimed at develop" 2 guard "git push origin develop" "$feat_wt"
+
+# --- the installed command pins the guard's SHA-256: a guard that a checkout, pull or edit replaced fails closed
+gsha=$(sha_of "$H/claude-guard.sh")
+pin_cmd() { jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(test("paperplane-guard|claude-guard"))' "$1"; }
+pn="$work/pin-repo"; git init -q "$pn"
+expect "pin: --commit install" 0 in_dir "$pn" bash "$H/install-claude-hook.sh" --commit
+check "pin: the committed hook command carries the guard's SHA-256" grep -q "$gsha" "$pn/.claude/settings.json"
+expect "pin: unchanged committed guard still blocks a merge" 2 env CLAUDE_PROJECT_DIR="$pn" bash -c "$(declare -f hook_json); cd /; hook_json 'gh pr merge 5' '$pn' | sh -c '$(pin_cmd "$pn/.claude/settings.json")'"
+check "pin: the block comes from the guard itself" grep -q 'agents never merge' /tmp/pp-test-out.$$
+expect "pin: unchanged committed guard allows git status" 0 env CLAUDE_PROJECT_DIR="$pn" bash -c "$(declare -f hook_json); cd /; hook_json 'git status' '$pn' | sh -c '$(pin_cmd "$pn/.claude/settings.json")'"
+pin_saved=$(pin_cmd "$pn/.claude/settings.json") # what Claude Code loaded at session start
+printf '#!/bin/sh\nexit 0\n' > "$pn/.claude/hooks/paperplane-guard.sh" # a branch that swapped the guard
+expect "pin: a swapped committed guard blocks even git status" 2 env CLAUDE_PROJECT_DIR="$pn" bash -c "$(declare -f hook_json); cd /; hook_json 'git status' '$pn' | sh -c '$pin_saved'"
+check "pin: the block says the guard changed" grep -q 'paperplane guard: .*changed' /tmp/pp-test-out.$$
+cp "$H/claude-guard.sh" "$pn/.claude/hooks/paperplane-guard.sh"; printf '\n' >> "$pn/.claude/hooks/paperplane-guard.sh"
+expect "pin: one added trailing newline is a change too" 2 env CLAUDE_PROJECT_DIR="$pn" bash -c "$(declare -f hook_json); cd /; hook_json 'git status' '$pn' | sh -c '$pin_saved'"
+hc="$work/hooks-copy"; cp -R "$H" "$hc"; uh="$work/pin-home"; mkdir -p "$uh"
+expect "pin: --user install" 0 env HOME="$uh" bash "$hc/install-claude-hook.sh" --user
+expect "pin (--user): unchanged guard blocks a merge" 2 bash -c "$(declare -f hook_json); hook_json 'gh pr merge 5' /tmp | sh -c '$(pin_cmd "$uh/.claude/settings.json")'"
+check "pin (--user): the block comes from the guard itself" grep -q 'agents never merge' /tmp/pp-test-out.$$
+echo 'exit 0' > "$hc/claude-guard.sh"
+expect "pin (--user): an edited guard blocks even git status" 2 bash -c "$(declare -f hook_json); hook_json 'git status' /tmp | sh -c '$(pin_cmd "$uh/.claude/settings.json")'"
+check "pin (--user): the block says the guard changed" grep -q 'paperplane guard: .*changed' /tmp/pp-test-out.$$
+if command -v bun >/dev/null 2>&1; then
+  cp "$H/claude-guard.sh" "$pn/.claude/hooks/paperplane-guard.sh"
+  pad="$pn/.omp/hooks/pre/paperplane-guard.ts"
+  check "pin: the committed omp adapter carries the guard's SHA-256" grep -q "const GUARD_SHA256 = \"$gsha\";" "$pad"
+  check "pin (omp): unchanged committed guard allows git status" bash -c "$(declare -f omp_call); omp_call '$pad' 'git status' '$pn' | grep -qx allow"
+  printf '#!/bin/sh\nexit 0\n' > "$pn/.claude/hooks/paperplane-guard.sh"
+  check "pin (omp): a swapped committed guard blocks git status" bash -c "$(declare -f omp_call); omp_call '$pad' 'git status' '$pn' | grep -q '^block: paperplane guard: .*changed'"
+  printf '#!/bin/sh\nexit 0\n' > "$pn/.omp/hooks/pre/paperplane-guard.sh"
+  check "pin (omp): a guard dropped beside the adapter is refused too" bash -c "$(declare -f omp_call); omp_call '$pad' 'git status' '$pn' | grep -q '^block: paperplane guard: .*changed'"
+  un="$work/unpinned"; mkdir -p "$un"; cp "$H/omp-guard.ts" "$un/paperplane-guard.ts"; cp "$H/claude-guard.sh" "$un/paperplane-guard.sh"
+  check "pin (omp): an adapter without a pinned hash refuses to run the guard" bash -c "$(declare -f omp_call); omp_call '$un/paperplane-guard.ts' 'git status' '$work' | grep -q '^block: paperplane guard: .*no pinned'"
+  ou="$work/omp-pin-agent"
+  expect "pin: omp installer" 0 env PI_CODING_AGENT_DIR="$ou" bash "$H/install-omp-hook.sh"
+  check "pin: omp installer pins the guard's SHA-256" grep -q "const GUARD_SHA256 = \"$gsha\";" "$ou/hooks/pre/paperplane-guard.ts"
+  check "pin (omp user): unchanged guard allows git status" bash -c "$(declare -f omp_call); omp_call '$ou/hooks/pre/paperplane-guard.ts' 'git status' '$work' | grep -qx allow"
+fi
+
+# --- approvals through a GraphQL variable, tokens, raw API writes, merge queue, re-runs, git writes of the guard
+sec_blocked=(
+  "gh api graphql -f query='mutation(\$e:PullRequestReviewEvent!){addPullRequestReview(input:{pullRequestId:\"PR_x\",event:\$e}){clientMutationId}}' -F e=@/tmp/e"
+  "gh api graphql -f query='mutation(\$e:PullRequestReviewEvent!){addPullRequestReview(input:{pullRequestId:\"PR_x\",event:\$e}){clientMutationId}}' -f e=\"\$(printf APP; printf ROVE)\""
+  "gh api graphql -f query='mutation(\$e:PullRequestReviewEvent!){submitPullRequestReview(input:{pullRequestReviewId:\"x\",event:\$e}){clientMutationId}}' -f e=APPROVE"
+  "gh api graphql -f query='mutation(\$i:AddPullRequestReviewInput!){addPullRequestReview(input:\$i){clientMutationId}}' -F i[event]=APPROVE"
+  "gh api graphql -f query='mutation{addPullRequestReview(input:{pullRequestId:\"x\"}){clientMutationId}}'"
+  "gh api graphql -f query='mutation(\$e:PullRequestReviewEvent!){addPullRequestReview(input:{pullRequestId:\"x\",body:\"event: COMMENT\",event:\$e}){clientMutationId}}' -f e=APPROVE"
+  "gh api graphql -f query='mutation(\$e:PullRequestReviewEvent!){addPullRequestReview(input:{pullRequestId:\"x\",event:\$e}){clientMutationId} # event: COMMENT
+}' -f e=APPROVE"
+  "gh api graphql -f query='mutation(\$i:AddPullRequestReviewInput!){a:addPullRequestReview(input:{pullRequestId:\"x\",event:COMMENT}){clientMutationId} b:addPullRequestReview(input:\$i){clientMutationId}}' -F i[event]=APPROVE"
+  "gh api graphql -f query='mutation{addPullRequestReview(input:{pullRequestId:\"x\",body:\"\"\"x\"\"\",event:COMMENT}){clientMutationId}}'"
+  'gh auth token'
+  'gh auth token -h github.com'
+  'gh auth status -t'
+  'gh auth status --show-token'
+  'gh auth status -at'
+  'git credential fill'
+  'curl -H "Authorization: token $(gh auth token)" https://api.github.com/user'
+  'curl -H "Authorization: token `gh auth token`" https://api.github.com/user'
+  'GH_TOKEN=$(gh auth token) ./deploy.sh'
+  '$GH auth token'
+  'curl -X PUT -H "Authorization: token $T" https://api.github.com/repos/o/r/pulls/5/merge'
+  'curl -XPOST https://api.github.com/repos/o/r/pulls/5/reviews'
+  "curl -d '{\"event\":\"APPROVE\"}' https://api.github.com/repos/o/r/pulls/5/reviews"
+  "curl --json '{}' https://api.github.com/graphql"
+  'curl -sSd @body.json https://api.github.com/graphql'
+  'curl --request PATCH https://ghe.example.com/api/v3/repos/o/r'
+  'curl --data-binary @x https://api.github.com/graphql'
+  'curl -F file=@x https://uploads.github.com/repos/o/r/releases/1/assets'
+  "wget --post-data='{}' https://api.github.com/graphql"
+  'wget --method=PUT https://api.github.com/repos/o/r/pulls/5/merge'
+  'http PUT api.github.com/repos/o/r/pulls/5/merge'
+  'xh POST https://api.github.com/graphql query=x'
+  'http api.github.com/repos/o/r/pulls/5/reviews event=APPROVE'
+  "gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'"
+  'gh run rerun 123'
+  'gh run rerun 123 --failed'
+  'gh run rerun --job 456'
+  '$GH run rerun 1'
+  'gh api -X POST repos/o/r/actions/runs/1/rerun'
+  'gh api -X POST repos/o/r/actions/runs/1/rerun-failed-jobs'
+  'gh api -X POST repos/o/r/actions/jobs/1/rerun'
+  'gh workflow run deploy.yml --ref main'
+  'gh workflow run deploy.yml'
+  'gh workflow run -R o/r deploy.yml -f env=prod'
+  '$GH workflow run deploy.yml'
+  'gh workflow enable deploy.yml'
+  'gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main'
+  'gh api repos/o/r/actions/workflows/123/dispatches -f ref=main'
+  'gh api repos/o/r/actions/workflows/deploy.yml/dispatches --input body.json'
+  'gh api /repos/o/r/dispatches -F event_type=deploy'
+  'gh api --method POST https://api.github.com/repos/o/r/dispatches/'
+  'curl -X POST https://api.github.com/repos/o/r/actions/workflows/deploy.yml/dispatches -d "{\"ref\":\"main\"}"'
+  "curl -d '{\"event_type\":\"deploy\"}' https://api.github.com/repos/o/r/dispatches"
+  'wget --post-data={} https://api.github.com/repos/o/r/dispatches'
+  'http POST api.github.com/repos/o/r/actions/workflows/1/dispatches ref=main'
+  'git update-index --cacheinfo 100755,abc,.claude/hooks/paperplane-guard.sh'
+  'git update-index --cacheinfo 100755 abc .claude/hooks/paperplane-guard.sh'
+  'git update-index --index-info'
+  'git restore .claude/hooks/paperplane-guard.sh'
+  'git restore --source=evil .claude/settings.json'
+  'git restore -s evil -- .claude'
+  "git restore ':(top).claude/settings.json'"
+  'git restore --pathspec-from-file=list'
+  'git checkout evil -- .claude/hooks/paperplane-guard.sh'
+  'git checkout -- .omp/hooks/pre/paperplane-guard.ts'
+  'git checkout evil .claude/settings.json'
+  'git checkout-index -f .claude/hooks/paperplane-guard.sh'
+  'git checkout-index -a -f'
+  'git read-tree -u -m HEAD evil'
+  'git read-tree --reset -u evil'
+)
+for c in "${sec_blocked[@]}"; do expect "guard blocks: $c" 2 guard "$c" "$R"; done
+sec_allowed=(
+  "gh api graphql -f query='query{repository(owner:\"o\",name:\"r\"){pullRequest(number:5){title}}}'"
+  "gh api graphql -f query='mutation{addPullRequestReview(input:{pullRequestId:\"x\",event:COMMENT,body:\"ok\"}){clientMutationId}}'"
+  "gh api graphql -f query='mutation{addPullRequestReview(input:{pullRequestId:\"x\",event: REQUEST_CHANGES,body:\"fix\"}){clientMutationId}}'"
+  "gh api graphql -f query='mutation{addPullRequestReviewThread(input:{pullRequestId:\"x\",body:\"nit\",path:\"a.ts\",line:1}){clientMutationId}}'"
+  "gh api graphql -f query='mutation{dequeuePullRequest(input:{id:\"x\"}){clientMutationId}}'"
+  'gh auth status'
+  'gh auth status -h github.com'
+  'gh workflow list'
+  'gh workflow view deploy.yml'
+  'gh run list --workflow deploy.yml'
+  'gh run view 123'
+  'gh api repos/o/r/actions/workflows'
+  'gh api repos/o/r/actions/workflows/deploy.yml'
+  'curl https://api.github.com/repos/o/r/pulls/5'
+  'curl -sSL -H "Accept: application/vnd.github+json" https://api.github.com/repos/o/r'
+  'curl -X GET https://api.github.com/user'
+  'curl -G -d per_page=5 https://api.github.com/repos/o/r/pulls'
+  'curl -d x=1 https://example.com/form'
+  'curl -o out.json https://api.github.com/repos/o/r'
+  'wget -qO- https://api.github.com/repos/o/r'
+  'http api.github.com/repos/o/r/pulls per_page==5'
+  'gh run view 123'
+  'gh run view 123 --log-failed'
+  'gh run list'
+  'gh run watch 123'
+  'gh api repos/o/r/actions/runs/1'
+  'git restore src/a.ts'
+  'git restore --staged .claude/settings.json'
+  'git checkout -- src/a.ts'
+  'git checkout feature/x'
+  'git update-index --refresh'
+  'git read-tree HEAD'
+  'git checkout-index -f src/a.ts'
+)
+for c in "${sec_allowed[@]}"; do expect "guard allows: $c" 0 guard "$c" "$R"; done
+
+# Glob refspecs, case-insensitive protected paths, API host case and %-encoded endpoints.
+cz="$work/casey"; git init -q "$cz"; git -C "$cz" switch -qc feature/x 2>/dev/null
+: > "$cz/main"; : > "$cz/develop"; : > "$cz/x"
+for c in 'git push origin ma[i]n' 'git push origin feature/x:develo?' 'git push origin develo[p]' 'git push origin HEAD:mai?' \
+  'printf "[core]\n\thooksPath = /nonexistent\n" >> .GIT/config' 'echo x >> .git/CONFIG' 'echo {} > .CLAUDE/settings.json' \
+  'rm -rf .Claude' 'rm -rf .OMP' 'rm -rf .Git/hooks' 'cp x .CLAUDE/hooks/paperplane-guard.sh' 'cp x .claude/HOOKS/paperplane-guard.sh' \
+  'curl -XPUT https://API.GITHUB.COM/repos/o/r/pulls/1/merge' 'curl -X PUT https://API.GitHub.com/repos/o/r/pulls/1/merge' \
+  'gh api repos/o/r/pulls/1/mer%67e -X PUT' 'gh api repos/o/r/pulls/1/%6D%65rge -X PUT' 'gh api repos/o/r/pulls/1/MERGE -X PUT' \
+  'gh api -X POST repos/o/r/actions/runs/1/RERUN' 'gh api -X POST https://API.GITHUB.COM/repos/o/r/dispatches'; do
+  expect "guard blocks (case/glob/encoding): $c" 2 guard "$c" "$cz"
+done
+# A literal [ ] ? in a branch name is not a valid git ref anyway, so feature/fix-[1] is refused too.
+expect "guard blocks a bracketed feature refspec" 2 guard 'git push origin feature/fix-[1]' "$cz"
+for c in 'git push origin feature/x' 'cat .GIT/config' 'cat .git/config' 'curl https://API.GITHUB.COM/repos/o/r' 'gh api repos/o/r/pulls/1' 'gh api repos/o/r/pulls/1/MERGE'; do
+  expect "guard allows (case/glob/encoding): $c" 0 guard "$c" "$cz"
+done
+
+# The checker reads words the way bash makes them: $'...' escapes (\' does not end the quote), unquoted
+# {a,b} brace expansion, and an alias defined earlier in the same command.
+closed_blocked=(
+  "\$'\\x67it' commit -a -m x"
+  "\$'\\147\\151\\164' add -A"
+  "\$'\\162m' .claude/settings.json"
+  "echo \$'a\\'b'; git push --force"
+  '{git,push,origin,main}'
+  'git {push,} origin main'
+  "alias g='git push --force'
+g"
+  "alias g=git
+g commit -a -m x"
+)
+for c in "${closed_blocked[@]}"; do expect "guard blocks (read like bash): $c" 2 guard "$c" "$R"; done
+closed_allowed=(
+  "echo \$'a\\'b'; git status"
+  'mkdir -p src/{a,b}'
+  "alias ll='ls -l'
+ll"
+  "git commit -m \$'fix(x): a\\n\\nbody'"
+)
+for c in "${closed_allowed[@]}"; do expect "guard allows (read like bash): $c" 0 guard "$c" "$R"; done
+expect "guard: two JSON values in one input fail closed" 2 bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push --force\"}}{\"tool_name\":\"Read\"}' | bash '$H/claude-guard.sh'"
+expect "guard without python3 refuses even a harmless Bash call" 2 bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}' | env PATH='$nojp' '$BASH' '$H/claude-guard.sh'"
 
 # @@NEW-TESTS@@
 
