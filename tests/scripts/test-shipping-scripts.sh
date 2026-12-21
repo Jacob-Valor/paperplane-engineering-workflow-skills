@@ -37,6 +37,22 @@ git reset -q --hard HEAD~1
 echo X=1 > .env.local; git add -f .env.local; git commit -qm env
 expect "pre-push blocks a .env file" 1 bash "$S/pre-push.sh"
 git reset -q --hard HEAD~1
+# A file added only in a merge commit: git log --name-only lists nothing for merges.
+git switch -q develop; echo c > c; git add c; git commit -qm "chore: c"; git push -q origin develop
+git switch -q fix/x; git merge -q --no-commit --no-ff origin/develop 2>/dev/null; echo X=1 > .env; git add -f .env; git commit -q --no-edit
+expect "pre-push blocks a .env added in a merge commit" 1 bash "$S/pre-push.sh"
+git reset -q --hard HEAD~1
+git merge -q --no-commit --no-ff origin/develop 2>/dev/null; echo X=1 > .env; git add -f .env; git commit -q --no-edit
+git rm -q .env; git commit -qm "chore: drop env"
+expect "pre-push blocks a .env added in a merge commit and removed later" 1 bash "$S/pre-push.sh"
+git reset -q --hard HEAD~2
+git merge -q --no-commit --no-ff origin/develop 2>/dev/null; echo '{}' > package-lock.json; mkdir dist; echo x > dist/a.js
+git add package-lock.json dist; git commit -q --no-edit
+expect "pre-push blocks a second lockfile added in a merge commit" 1 bash "$S/pre-push.sh"
+if grep -q 'second lockfile' /tmp/pp-test-out.$$ && grep -q 'build output' /tmp/pp-test-out.$$; then
+  pass=$((pass+1)); echo "ok   pre-push: merge commit names lockfile and build output"
+else fail=$((fail+1)); echo "FAIL pre-push: merge commit names lockfile and build output"; sed 's/^/     /' /tmp/pp-test-out.$$; fi
+git reset -q --hard HEAD~1
 git switch -qc fix/env-elsewhere; echo X=1 > .env.local; git add -f .env.local; git commit -qm env; git switch -q fix/x
 expect "pre-push checks a given commit, not the checked-out branch" 1 bash "$S/pre-push.sh" origin/develop fix/env-elsewhere
 expect "pre-push with no commit still checks the checked-out branch" "$clean" bash "$S/pre-push.sh"

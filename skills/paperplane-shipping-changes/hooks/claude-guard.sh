@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code PreToolUse hook: blocks Bash commands an agent must never run in
-# paperplanehq repos (merge, approve, force-push, push to develop/uat/main, release
-# tags, --no-verify, stage-everything, repo settings, npm/yarn/bun/npx in a pnpm repo)
-# and Edit/Write/MultiEdit/NotebookEdit of the guard's own files. Install it with:
+# paperplanehq repos (merge, merge queue, approve, force-push, push to develop/uat/main,
+# release tags, --no-verify, stage-everything, repo settings, workflow re-runs, printing
+# the GitHub token, curl/wget/httpie writes to the GitHub API, npm/yarn/bun/npx in a
+# pnpm repo) and Edit/Write/MultiEdit/NotebookEdit or git restore/checkout/update-index
+# of the guard's own files. Install it with:
 # bash <skill>/hooks/install-claude-hook.sh
 # Usage: bash claude-guard.sh < hook-input.json
 #   input: {"tool_name":"Bash","tool_input":{"command":"..."},"cwd":"..."}
@@ -56,13 +58,27 @@
 #  - size: over 128KB, over 6000 statements or $( ) nested over 64 deep the guard
 #    stops parsing; it then refuses ("command too large to check; split it") when
 #    the text names git, gh or a protected path, and lets it run otherwise;
+#  - the GitHub token read some other way (GH_TOKEN/GITHUB_TOKEN in the environment,
+#    cat ~/.config/gh/hosts.yml, the OS keychain), and a curl/wget/httpie write whose
+#    URL the guard cannot read ($API/...) or that goes to a host other than
+#    api.github.com, uploads.github.com or a GHE /api/v3 or /api/graphql path;
+#  - git commands that replace the whole tree (git checkout/switch <branch>, gh pr
+#    checkout, pull, merge, reset --hard, stash pop, restore . or a folder above
+#    .claude) can change this file: they are allowed, and the installed hook command
+#    then finds a SHA-256 that differs from the one pinned at install time and blocks
+#    every call until the installer runs again and the session restarts. A new
+#    session loads whatever .claude/settings.json the checkout holds, so review
+#    changes to .claude/ and .omp/ in PRs;
 #  - a hook that times out (60s) lets the command run. The installed command fails
-#    closed (exit 2) when this file is missing or exits with anything but 0 or 2.
+#    closed (exit 2) when this file is missing, differs from the hash pinned at
+#    install time, or exits with anything but 0 or 2. The file is read once, hashed
+#    and run from that text (bash -c), so keep it under 128KB (Linux's limit for
+#    one argument; over it the hook fails closed).
 set -uo pipefail
 export LC_ALL=C
 
 case "${1:-}" in
-  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 json=$(cat)
@@ -185,6 +201,11 @@ R_PMEXEC="too many options after exec to tell what it runs; put the options befo
 R_SELF="the guard and its settings are the CTO's to change; do not remove, edit or disable them"
 R_SKIPHOOK="HUSKY=0, HUSKY_SKIP_HOOKS, LEFTHOOK=0, SKIP= and PRE_COMMIT_ALLOW_NO_CONFIG turn off the repo's hooks; let the hooks run"
 R_REFWRITE="moving develop/uat/main with update-ref or branch -f/-m/-d rewrites a protected branch; a human does that"
+R_TOKEN="printing the GitHub token (gh auth token, gh auth status -t, gh auth git-credential, git credential fill/get) lets a command reach the API outside gh and this guard; use gh commands"
+R_RAWAPI="writing to the GitHub API with curl, wget or httpie (POST/PUT/PATCH/DELETE or a request body) skips the gh checks; use gh pr ... or gh api so the guard can read the call"
+R_RERUN="re-running workflow runs or jobs can deploy again (a rollback re-runs deploy jobs); the CTO runs gh run rerun"
+R_DISPATCH="starting a workflow by hand (gh workflow run/enable, a workflow or repository dispatch) can deploy; the CTO starts deploy workflows"
+R_REVIEWEVENT="a GraphQL addPullRequestReview/submitPullRequestReview needs an inline event: COMMENT or REQUEST_CHANGES; an event from a variable or file, or no event, can approve"
 
 SOH=$'\001' # marks $VAR / ${...} in a word: the guard cannot see the value
 STX=$'\002' # marks $(...) / backticks in a word
@@ -537,7 +558,7 @@ check_remote() { # git remote add --mirror[=push]: every later push mirrors all 
 
 git_builtin() { # commands git runs itself; an alias of the same name is never used
   case "$1" in
-    add|am|apply|archive|bisect|blame|branch|bundle|cat-file|check-attr|check-ignore|check-ref-format|checkout|cherry|cherry-pick|clean|clone|commit|config|count-objects) return 0 ;;
+    add|am|apply|archive|bisect|blame|branch|bundle|cat-file|check-attr|check-ignore|check-ref-format|checkout|checkout-index|cherry|cherry-pick|clean|clone|commit|config|count-objects|credential) return 0 ;;
     describe|diff|diff-files|diff-index|diff-tree|difftool|fetch|for-each-ref|format-patch|fsck|gc|grep|hash-object|help|init|log|ls-files|ls-remote|ls-tree|maintenance) return 0 ;;
     merge|merge-base|merge-tree|mv|notes|pull|push|range-diff|read-tree|rebase|reflog|remote|repack|replace|rerere|reset|restore|rev-list|rev-parse|revert|rm) return 0 ;;
     send-pack|shortlog|show|show-branch|show-ref|sparse-checkout|stage|stash|status|submodule|switch|symbolic-ref|tag|update-index|update-ref|var|version|whatchanged|worktree|filter-branch) return 0 ;;
@@ -601,7 +622,9 @@ check_git() {
   case "$sub" in
     push) check_push "$@" ;;
     branch) check_branch "$@"; track_branch "$@" ;;
-    checkout|switch) track_head "$sub" "$@" ;;
+    checkout|switch) track_head "$sub" "$@"; [ "$sub" = checkout ] && git_writes_prot checkout "$@" ;;
+    restore|checkout-index|update-index|read-tree) git_writes_prot "$sub" "$@" ;;
+    credential|credential-*) case "${1:-}" in fill|get) block "$R_TOKEN" ;; esac ;; # prints the stored token
     symbolic-ref) track_symref "$@" ;;
     rebase) check_noverify "$@"; check_execopt "$@" ;;
     submodule) check_submodule "$@" ;;
@@ -619,6 +642,31 @@ check_git() {
   esac
 }
 
+git_writes_prot() { # git_writes_prot <sub> <args>: git restore/checkout/checkout-index/update-index/read-tree
+  # writing a guard, settings or hook file from another commit or the index (git checkout evil -- <guard>).
+  # A whole-tree write (git checkout <branch>, pull, reset --hard, restore .) is left to the hash pin in the
+  # installed hook command: a changed guard then fails closed.
+  local sub=$1 a p staged=0 wt=0
+  shift
+  for a in "$@"; do
+    case "$sub:$a" in
+      read-tree:-u) block "$R_SELF"; return ;; # rewrites the working tree from any tree; agents do not need it
+      checkout-index:-a|checkout-index:--all|*:--stdin|update-index:--index-info|*:--pathspec-from-file*) block "$R_SELF"; return ;; # paths the guard cannot read
+      restore:-S|restore:--staged) staged=1; continue ;;
+      restore:-W|restore:--worktree) wt=1; continue ;;
+      restore:-SW|restore:-WS) staged=1; wt=1; continue ;;
+    esac
+    case "$a" in -*) continue ;; esac
+    p=${a##*,} # update-index --cacheinfo <mode>,<sha>,<path>
+    case "$p" in
+      ':!'*|':^'*|':(exclude)'*) continue ;;
+      ':/'*) p=${p#:/} ;;
+      ':('*')'*) p=${p#*)} ;;
+    esac
+    is_prot "$p" 1 && { [ "$sub" != restore ] || [ "$staged" -eq 0 ] || [ "$wt" -eq 1 ]; } && { block "$R_SELF"; return; }
+  done
+  return 0
+}
 branch_exists() { # branch_exists <name>: a local branch, or a remote-tracking one git checkout would create
   fork_budget; fork_budget
   gitc show-ref --verify --quiet "refs/heads/$1" 2>/dev/null && return 0
@@ -853,10 +901,108 @@ api_class() { # api_class <endpoint> <write 0|1>: blocks settings, ref, tag and 
     repos/*/*/git/refs/heads/develop|repos/*/*/git/refs/heads/uat|repos/*/*/git/refs/heads/main|repos/*/*/git/refs/heads/develop/*|repos/*/*/git/refs/heads/uat/*|repos/*/*/git/refs/heads/main/*) block "$R_REFAPI"; return ;;
     repos/*/*/git/refs/tags/prod-*|repos/*/*/git/refs/tags/uat-*|repos/*/*/git/tags|repos/*/*/git/tags/*) block "$R_TAGS"; return ;;
     repos/*/*/releases|repos/*/*/releases/*) block "$R_TAGS"; return ;;
+    repos/*/*/actions/runs/*/rerun|repos/*/*/actions/runs/*/rerun-*|repos/*/*/actions/jobs/*/rerun) block "$R_RERUN"; return ;;
     repos/*/*) # the repo object itself: exactly repos/<owner>/<repo>
       rest=${e#repos/}
       case "$rest" in */*/*) ;; */*) block "$R_SETTINGS"; return ;; esac ;;
   esac
+}
+
+gql_review_ok() { # gql_review_ok <graphql text>: every addPullRequestReview/submitPullRequestReview in it has an
+  # inline literal event other than APPROVE. Strings and # comments are dropped first, so a decoy
+  # "event: COMMENT" there does not count; a block string (""") is refused.
+  local t=$1 out="" i=0 n=${#1} ch st=0 rest chunk ok
+  local re_m='(add|submit)PullRequestReview([^A-Za-z0-9_]|$)' re_e='(^|[^A-Za-z0-9_])event[[:space:],]*:[[:space:],]*([^[:space:],(){}]*)'
+  while [ "$i" -lt "$n" ]; do
+    ch=${t:i:1}
+    case "$st$ch" in
+      0'"') [ "${t:i:3}" = '"""' ] && return 1; st=1 ;;
+      0'#') st=2 ;;
+      0*) out+=$ch ;;
+      1\\) i=$((i+1)) ;; # an escaped character inside a string
+      1'"') st=0; out+=' ' ;;
+      2$'\n') st=0; out+=$'\n' ;;
+    esac
+    i=$((i+1))
+  done
+  rest=$out
+  while [[ $rest =~ $re_m ]]; do
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    chunk=$rest
+    [[ $rest =~ $re_m ]] && chunk=${rest%%"${BASH_REMATCH[0]}"*}
+    ok=0
+    while [[ $chunk =~ $re_e ]]; do
+      case "${BASH_REMATCH[2]}" in COMMENT|REQUEST_CHANGES|DISMISS) ok=1 ;; *) return 1 ;; esac
+      chunk=${chunk#*"${BASH_REMATCH[0]}"}
+    done
+    [ "$ok" -eq 1 ] || return 1
+  done
+  return 0
+}
+
+gh_api_url() { # gh_api_url <word>: names the GitHub API (api.github.com, uploads.github.com, GHE /api/v3 or /api/graphql)
+  case "$1" in *api.github.com*|*uploads.github.com*|*/api/v3|*/api/v3/*|*/api/v3\?*|*/api/graphql*) return 0 ;; esac
+  return 1
+}
+check_http() { # check_http <curl|wget|http|https|xh|xhs> <args>: a write to the GitHub API outside gh
+  local name=$1 a api=0 write=0 get=0 m="" j ch pos=0
+  shift
+  for a in "$@"; do gh_api_url "$a" && api=1; done
+  [ "$api" -eq 1 ] || return 0
+  case "$name" in
+    curl)
+      while [ $# -gt 0 ]; do
+        a=$1; shift
+        case "$a" in
+          -X|--request) m=${1:-?}; [ $# -gt 0 ] && shift ;;
+          --request=*) m=${a#*=} ;;
+          -X?*) m=${a#-X} ;;
+          -G|--get) get=1 ;;
+          -d|--data|--data-*|--json|--json=*|-F|--form|--form=*|--form-string*|-T|--upload-file|--upload-file=*|-d?*|-F?*|-T?*) write=1 ;;
+          -K|-K?*|--config|--config=*) write=1 ;; # options read from a file the guard does not open
+          --*) ;;
+          -?*) # bundled short options (-sSd @body): d/F/T send a body, X sets the method; an option that
+            # takes a value ends the bundle (the rest is the value, or the next word is)
+            j=1
+            while [ "$j" -lt "${#a}" ]; do
+              ch=${a:j:1}
+              case "$ch" in
+                d|F|T) write=1; break ;;
+                G) get=1 ;;
+                X) m=${a:j+1}; [ -n "$m" ] || { m=${1:-?}; [ $# -gt 0 ] && shift; }; break ;;
+                K) write=1; break ;;
+                A|b|c|C|D|e|E|H|m|o|P|Q|r|t|u|U|w|x|y|Y|z) [ $((j+1)) -eq "${#a}" ] && [ $# -gt 0 ] && shift; break ;;
+              esac
+              j=$((j+1))
+            done ;;
+        esac
+      done
+      [ "$get" -eq 1 ] && write=0 ;;
+    wget)
+      while [ $# -gt 0 ]; do
+        a=$1; shift
+        case "$a" in
+          --method) m=${1:-?}; [ $# -gt 0 ] && shift ;;
+          --method=*) m=${a#*=} ;;
+          --post-data*|--post-file*|--body-data*|--body-file*) write=1 ;;
+        esac
+      done ;;
+    http|https|xh|xhs) # httpie: [METHOD] URL [items]; name=value, name:=json and name@file send a body
+      for a in "$@"; do
+        case "$a" in
+          -f|--form|--multipart|--raw|--raw=*) write=1; continue ;;
+          -*) continue ;;
+        esac
+        pos=$((pos+1))
+        if [ "$pos" -eq 1 ] && [[ $a =~ ^[A-Za-z]+$ ]]; then m=$a; continue; fi
+        [[ $a =~ ^[^:=@]*(==|:=@|:=|=@|=|@|:) ]] || continue
+        case "${BASH_REMATCH[1]}" in ==|:) ;; *) write=1 ;; esac
+      done
+      case "$m" in [Gg][Ee][Tt]|[Hh][Ee][Aa][Dd]) write=0 ;; esac ;;
+  esac
+  case "$m" in ''|[Gg][Ee][Tt]|[Hh][Ee][Aa][Dd]) ;; *) write=1 ;; esac
+  [ "$write" -eq 1 ] && block "$R_RAWAPI"
+  return 0
 }
 
 check_gh() {
@@ -868,11 +1014,24 @@ check_gh() {
   done
   case "$p1" in *"$SOH"*|*"$STX"*|*"$ETX"*) block "$R_DYNCMD"; return ;; esac
   case "$p1" in
-    pr|repo|secret|variable|workflow|ruleset|alias|extension|ext|release)
+    pr|repo|secret|variable|workflow|ruleset|alias|extension|ext|release|auth|run)
       case "$p2" in *"$SOH"*|*"$STX"*|*"$ETX"*) block "$R_DYNCMD"; return ;; esac ;;
   esac
   case "$p1 $p2" in
     "pr merge") block "$R_MERGE" ;;
+    "auth token"|"auth git-credential") block "$R_TOKEN" ;;
+    "auth status")
+      while [ $# -gt 0 ]; do
+        a=$1; shift
+        case "$a" in
+          -t|--show-token|--show-token=*) block "$R_TOKEN"; return ;;
+          -h|--hostname) [ $# -gt 0 ] && shift ;;
+          --*) ;;
+          -?*) bundle=${a#-}; bundle=${bundle%%h*}; case "$bundle" in *t*) block "$R_TOKEN"; return ;; esac ;; # -at; -ht x is -h with value t
+        esac
+      done ;;
+    "run rerun") block "$R_RERUN" ;;
+    "workflow run"|"workflow enable") block "$R_DISPATCH" ;;
     "repo edit"|"repo delete"|"repo archive"|"repo unarchive"|"repo rename"|"secret set"|"secret delete"|"secret remove"|"variable set"|"variable delete"|"variable remove"|"workflow disable") block "$R_SETTINGS" ;;
     "ruleset list"|"ruleset view"|"ruleset check"|"ruleset ") ;;
     "ruleset "*) block "$R_SETTINGS" ;;
@@ -925,7 +1084,8 @@ check_gh() {
         fi
         case "$a" in --input|--input=*) inp=1; hidden=1 ;; *query=@*|*query=*"$SOH"*|*query=*"$STX"*|*query=*"$ETX"*) hidden=1 ;; graphql) graphql=1 ;; esac
         case "$a" in *event=@*|*event=*"$SOH"*|*event=*"$STX"*|*event=*"$ETX"*) hevent=1 ;; esac
-        case "$a" in *mergePullRequest*|*[Aa]utoMerge*|*mergeBranch*) block "$R_MERGE"; return ;; esac
+        case "$a" in *mergePullRequest*|*[Aa]utoMerge*|*mergeBranch*|*[Ee]nqueuePullRequest*) block "$R_MERGE"; return ;; esac
+        case "$a" in *[Aa]ddPullRequestReview*|*[Ss]ubmitPullRequestReview*) gql_review_ok "$a" || { block "$R_REVIEWEVENT"; return; } ;; esac
         case "$a" in
           *[Uu]pdateRepository*|*[Dd]eleteRepository*|*[Aa]rchiveRepository*|*[Uu]narchiveRepository*|*BranchProtectionRule*|*[Rr]uleset*|*[Aa]ddCollaborator*|*[Cc]reateEnvironment*) block "$R_SETTINGS"; return ;;
           *[Cc]reateRef*|*[Uu]pdateRef*|*[Dd]eleteRef*|*[Cc]reateRelease*|*[Uu]pdateRelease*|*[Dd]eleteRelease*|*[Cc]reateTag*|*[Cc]reateCommitOnBranch*) block "$R_REFAPI"; return ;;
@@ -942,6 +1102,7 @@ check_gh() {
       if [ "$fields" -eq 1 ]; then # PUT/DELETE repos/o/r/contents/<path> commits to branch= (no branch: the default branch)
         n=${ep#https://api.github.com/}; n=${n#/}
         case "$n" in
+          repos/*/*/actions/workflows/*/dispatches|repos/*/*/dispatches) block "$R_DISPATCH"; return ;;
           repos/*/*/contents/*)
             [ "$inp" -eq 1 ] || [ "$cbset" -eq 0 ] && { block "$R_REFAPI"; return; }
             case "$cbr" in ''|@*|*"$SOH"*|*"$STX"*|*"$ETX"*) block "$R_REFAPI"; return ;; esac
@@ -1244,7 +1405,7 @@ dyn_cmd() { # dyn_cmd <args after a command word the guard cannot read>: 0 when 
         *) block "$R_DYNCMD" ;;
       esac
       return 0 ;;
-    api|release|repo|secret|variable|workflow|ruleset|alias|extension|ext) check_gh "$@"; return 0 ;;
+    api|release|repo|secret|variable|workflow|ruleset|alias|extension|ext|auth|run) check_gh "$@"; return 0 ;;
   esac
   return 1
 }
@@ -1420,6 +1581,7 @@ check_words() {
       [ "${1:-}" = -- ] && shift
       case "${1:-}" in -p|-l|-|'') ;; *"$STX"*|"\$$SOH"*) block "$R_HIDDEN"; return ;; *) check_string "$1" ;; esac ;;
     gh) check_gh "$@" ;;
+    curl|wget|http|https|xh|xhs) check_http "$name" "$@" ;;
     find) check_find "$@" ;;
     cd|pushd)
       k='~'; for a in "$@"; do case "$a" in -) k=-; break ;; -*) ;; *) k=$a; break ;; esac; done

@@ -53,8 +53,9 @@ if git cat-file -e "$head:pnpm-lock.yaml" 2>/dev/null || git ls-files --error-un
   [ -n "$bad" ] && block "second lockfile in this pnpm repo: $(printf '%s\n' "$bad" | tr '\n' ' ')"
 fi
 
-# Every commit counts here: a .env added and removed again is still in the pushed history.
-envs=$(git log --name-only --diff-filter=d --format= "$base..$head" | grep -E '(^|/)\.env(\..+)?$' | grep -vE '(^|/)\.env(\.(example|sample|template|dist)|\..+\.example)$' | sort -u || true)
+# Every commit counts here: a .env added and removed again is still in the pushed history. --cc lists the files a
+# merge commit adds itself (plain --name-only lists none for a merge); the net diff is checked too.
+envs=$({ git log --cc --name-only --diff-filter=d --format= "$base..$head"; printf '%s\n' "$files"; } | grep -E '(^|/)\.env(\..+)?$' | grep -vE '(^|/)\.env(\.(example|sample|template|dist)|\..+\.example)$' | sort -u || true)
 [ -n "$envs" ] && block ".env file in the commits: $(printf '%s\n' "$envs" | tr '\n' ' ')"
 
 # Build output only counts at the repo root or next to a package.json (src/build/ is source).

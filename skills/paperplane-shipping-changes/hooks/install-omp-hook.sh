@@ -25,8 +25,14 @@ if [ "$uninstall" -eq 1 ]; then
   exit 0
 fi
 
+# The adapter pins the guard's SHA-256 and refuses to run a guard file that no longer matches it.
+sha=$({ sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } <"$src/claude-guard.sh")
+sha=${sha%% *}
+[ "${#sha}" -eq 64 ] || { echo "needs sha256sum or shasum to pin the guard's hash"; exit 1; }
 mkdir -p "$dir" || { echo "cannot create $dir"; exit 1; }
-cat "$src/omp-guard.ts" >"$dir/paperplane-guard.ts" && cat "$src/claude-guard.sh" >"$dir/paperplane-guard.sh" \
+ts=$(sed "s/^const GUARD_SHA256 = \"[0-9a-f]*\";/const GUARD_SHA256 = \"$sha\";/" "$src/omp-guard.ts") \
+  && case "$ts" in *"const GUARD_SHA256 = \"$sha\";"*) ;; *) false ;; esac \
+  && printf '%s\n' "$ts" >"$dir/paperplane-guard.ts" && cat "$src/claude-guard.sh" >"$dir/paperplane-guard.sh" \
   || { echo "cannot write to $dir"; exit 1; }
 echo "installed the paperplane guard in $dir"
 echo "restart omp so it loads the hook"

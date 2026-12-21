@@ -22,7 +22,7 @@ mkdir -p "$work/bin" "$work/api"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Fake gh: `gh api [flags] <path>` prints $FAKE_GH/<path with / ? = & as _>.
-# --jq applies jq -r like gh does; a missing file is a 404.
+# --jq applies jq -r like gh does; a missing file is a 404; <file>.err is printed as the error instead.
 [ "${1:-}" = api ] || { echo "fake gh: only 'api' is supported" >&2; exit 1; }
 shift
 path="" filter=""
@@ -36,6 +36,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 file="$FAKE_GH/$(printf '%s' "$path" | tr '/?=&' '____')"
+[ -f "$file.err" ] && { cat "$file.err" >&2; exit 1; }
 [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 if [ -n "$filter" ]; then jq -r "$filter" "$file"; else cat "$file"; fi
 EOF
@@ -341,6 +342,55 @@ says "audit: names the outdated asset" '^WARN  pr-automation-current .*\.github/
 serve "repos/$R/contents/.github/scripts/paperplane-ready.sh?ref=develop" ""
 expect "audit: missing PR automation asset is a WARN only" 0 bash "$S/scripts/audit.sh" "$R"
 says "audit: names the missing asset" '^WARN  pr-automation-current .*paperplane-ready\.sh'
+
+# Production environment: in a repo with a deploy workflow, prod deploys wait for a person (required reviewers).
+envs() { # envs name:<reviewer count>... ; count "-" = no required_reviewers rule
+  local e n s=""
+  for e in "$@"; do
+    n=${e#*:}
+    if [ "$n" = - ]; then s="$s${s:+,}{\"name\":\"${e%%:*}\",\"protection_rules\":[{\"type\":\"branch_policy\"}]}"
+    else s="$s${s:+,}{\"name\":\"${e%%:*}\",\"protection_rules\":[{\"type\":\"required_reviewers\",\"reviewers\":$(jq -nc --argjson n "$n" '[range($n) | {type:"User",reviewer:{login:"u\(.)"}}]')}]}"; fi
+  done
+  echo "{\"total_count\":$#,\"environments\":[$s]}"
+}
+deploying() {
+  compliant
+  serve "repos/$R/contents/.github/workflows?ref=develop" "$(names standard.yml deploy.yml)"
+}
+noprod() { if grep -q 'prod-environment' "$out"; then fail=$((fail+1)); echo "FAIL $1"; else pass=$((pass+1)); echo "ok   $1"; fi; }
+compliant
+serve "repos/$R/environments?per_page=100" "$(envs uat:- production:-)"
+expect "audit: no deploy workflow, no prod-environment line" 0 bash "$A" "$R"
+noprod "audit: prod-environment skipped without a deploy workflow"
+deploying
+serve "repos/$R/environments?per_page=100" "$(envs uat:- production:1)"
+expect "audit: production with required reviewers passes" 0 bash "$A" "$R"
+says "audit: prod-environment passes" '^PASS  prod-environment +production requires a reviewer'
+says "audit: deploy repo with a reviewed production is clean" '^summary: .* 0 fail, 0 warn$'
+serve "repos/$R/environments?per_page=100" "$(envs prod:2)"
+expect "audit: an environment named prod counts" 0 bash "$A" "$R"
+says "audit: prod environment passes" '^PASS  prod-environment +prod requires a reviewer'
+serve "repos/$R/environments?per_page=100" "$(envs uat:1 Production:-)"
+expect "audit: production without required reviewers is a WARN only" 0 bash "$A" "$R"
+says "audit: names the unreviewed production" '^WARN  prod-environment +a dispatched or re-run deploy reaches production without a person; add required reviewers \(the CTO\) to the Production environment'
+serve "repos/$R/environments?per_page=100" "$(envs production:0)"
+expect "audit: a required_reviewers rule with no reviewers is a WARN only" 0 bash "$A" "$R"
+says "audit: empty reviewer list warns" '^WARN  prod-environment +a dispatched or re-run deploy'
+serve "repos/$R/environments?per_page=100" "$(envs uat:1)"
+expect "audit: deploy workflow without a production environment is a WARN only" 0 bash "$A" "$R"
+says "audit: names the missing production environment" '^WARN  prod-environment +no production environment'
+serve "repos/$R/environments?per_page=100" ""
+printf 'gh: Resource not accessible by integration (HTTP 403)\n' > "$FAKE_GH/repos_${R//\//_}_environments_per_page_100.err"
+expect "audit: unreadable environments (403) is a WARN only" 0 bash "$A" "$R"
+says "audit: 403 says it needs admin read" '^WARN  prod-environment +cannot read environments \(needs admin read\): .*HTTP 403'
+rm -f "$FAKE_GH/repos_${R//\//_}_environments_per_page_100.err"
+expect "audit: unreadable environments (404) is a WARN only" 0 bash "$A" "$R"
+says "audit: 404 says it needs admin read" '^WARN  prod-environment +cannot read environments \(needs admin read\): .*HTTP 404'
+deploying
+serve "repos/$R/contents/.github/workflows?ref=develop" "$(names standard.yml deploy.yaml)"
+serve "repos/$R/environments?per_page=100" "$(envs production:-)"
+expect "audit: deploy.yaml is a deploy workflow too" 0 bash "$A" "$R"
+says "audit: deploy.yaml gets the check" '^WARN  prod-environment '
 
 expect "audit: usage error on a bad repo name" 2 bash "$A" demo-app
 expect "audit: --help exits 0" 0 bash "$A" --help
