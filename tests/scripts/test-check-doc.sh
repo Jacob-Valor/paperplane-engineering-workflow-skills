@@ -6,6 +6,14 @@ S="$here/skills/paperplane-team-templates/scripts/check-doc.sh"
 T="$here/skills/paperplane-team-templates/assets/templates"
 out=/tmp/pp-test-out.$$; err=/tmp/pp-test-err.$$
 pass=0; fail=0
+# limit <seconds> <cmd...>: run with a time limit. macOS has no GNU `timeout`; perl's alarm kills the
+# command (exit 142) so a hang fails the test instead of the job.
+limit() {
+  local s=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  else perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"; fi
+}
 expect() { # expect <name> <wanted-exit> <cmd...>   (stdout in $out, stderr in $err)
   local name=$1 want=$2; shift 2
   "$@" >"$out" 2>"$err"; local got=$?
@@ -345,10 +353,10 @@ hasnt  "flagged row: the answer cell is not printed" "Zq9"
 
 # --- slow input finishes ----------------------------------------------------------------------------------------
 printf '# a%5000sb\n' '' > spaces.md
-expect "5000 spaces in a heading: finishes" 1 timeout 20 bash "$S" --type 1 spaces.md
+expect "5000 spaces in a heading: finishes" 1 limit 20 bash "$S" --type 1 spaces.md
 has    "5000 spaces in a heading: checked" "^[0-9]+ errors, [0-9]+ warnings$"
 yes '## x' | head -n 60000 > many.md
-expect "60,000 headings: finishes" 1 timeout 20 bash "$S" --type 1 many.md
+expect "60,000 headings: finishes" 1 limit 20 bash "$S" --type 1 many.md
 has    "60,000 headings: checked" "^[0-9]+ errors, [0-9]+ warnings$"
 
 # --- type detection and usage -----------------------------------------------------------------------------------

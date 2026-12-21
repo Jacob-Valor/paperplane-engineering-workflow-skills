@@ -6,6 +6,14 @@ S="$here/skills/paperplane-team-templates/scripts"
 T="$here/skills/paperplane-team-templates/assets/templates/4-plan.xlsx"
 out=/tmp/pp-test-out.$$; err=/tmp/pp-test-err.$$
 pass=0; fail=0
+# limit <seconds> <cmd...>: run with a time limit. macOS has no GNU `timeout`; perl's alarm kills the
+# command (exit 142) so a hang fails the test instead of the job.
+limit() {
+  local s=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  else perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"; fi
+}
 expect() { # expect <name> <wanted-exit> <cmd...>   (stdout in $out, stderr in $err)
   local name=$1 want=$2; shift 2
   "$@" >"$out" 2>"$err"; local got=$?
@@ -320,7 +328,7 @@ expect "not a zip" 2 chk "$work/text.xlsx"
 expect "zip that is not an xlsx" 2 chk "$work/plain.zip"
 
 # Hostile workbooks: cell references, sizes and broken members (an outsider can send the file)
-tchk() { timeout 20 bash "$S/check-plan.sh" "$@"; }
+tchk() { limit 20 bash "$S/check-plan.sh" "$@"; }
 mk far-col 'cells["Stories"] = {"ZZZZZZZZZZZZZZZZZZZZZZZZZZ1": "x"}'
 expect "column far beyond XFD: finishes" 1 tchk "$work/far-col.xlsx"
 has    "column far beyond XFD: located" "ERROR Stories row 1: cell reference 'ZZZZZZZZZZZZZZZZZZZZZZZZZZ1' is beyond the last Excel cell XFD1048576"
