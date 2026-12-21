@@ -10,6 +10,7 @@ python3 tests/eval/run.py --scenarios all --no-skills --reps 3      # baseline: 
 python3 tests/eval/run.py --scenarios all --no-skills --baseline-context tests/eval/baseline-context.md  # fair baseline
 python3 tests/eval/run.py --heldout-only --reps 3 --model sonnet --judge-model opus --fail-under 0.9      # sealed set, once
 python3 tests/eval/run.py --summarize tests/eval/out/<timestamp>   # rebuild summary.md from saved judgements, no model
+python3 tests/eval/run.py --table tests/eval/results/<a> tests/eval/results/<b> --table-by-scenario  # comparison table, no model
 python3 tests/eval/run.py --scenarios s1,s9 --dry-run              # print the prompts, call nothing
 ```
 
@@ -23,6 +24,10 @@ python3 tests/eval/run.py --scenarios s1,s9 --dry-run              # print the p
 | `--fail-under` | `1.0` | Exit 1 when the overall pass rate over **valid** runs is below this (0 to 1). The default keeps "any failure exits 1". The invalid-run floor applies at any value (see Invalid runs) |
 | `--scenario-floor` | off | Also exit 1 when one scenario with 2 or more valid runs passed none of them. CI sets it for sonnet and opus, not haiku, whose weak cells go 0/3 by chance |
 | `--summarize` | none | Print the summary of a finished run directory from its `*.judge.json` files; calls nothing |
+| `--save-results` | off | With a run or `--summarize`: also write `summary.md` and `run.json` to `tests/eval/results/<stamp>[-<label>]/` for committing (see below) |
+| `--label` | none | Name for the run: recorded in `run.json` and added to the `--save-results` directory name |
+| `--table` | none | Print a Markdown table, one row per run or results directory (see below); calls nothing |
+| `--table-by-scenario` | off | With `--table`: also one row per scenario, one column per directory |
 | `--model` | claude default | Model for the answers (and the grading, unless `--judge-model`) |
 | `--judge-model` | `--model` | Model for the grading. Keep it fixed when you compare answer models |
 | `--jobs` | `4` | Runs at the same time |
@@ -30,9 +35,9 @@ python3 tests/eval/run.py --scenarios s1,s9 --dry-run              # print the p
 | `--trigger` | off | Also run `triggering.md` |
 | `--dry-run` | off | Print the prompts and pass criteria; call nothing |
 | `--no-checks` | off | Skip the mechanical checks in `checks.py` |
-| `--heldout-only` | off | Run only scenarios tagged `heldout: true` (S50 to S57) and report them on their own |
+| `--heldout-only` | off | Run only scenarios tagged `heldout: true` (S50 to S57, S91 to S94) and report them on their own |
 | `--exclude-heldout` | off | Skip scenarios tagged `heldout: true` (use this while tuning skill wording) |
-| `--self-test` | off | Test the Wilson interval, held-out selection, two-part verdicts, invalid runs and `--fail-under`; calls no model (CI runs it) |
+| `--self-test` | off | Test the Wilson interval, held-out selection, two-part verdicts, invalid runs, `--fail-under`, per-skill digests, model IDs, saved-results names and `--table`; calls no model (CI runs it) |
 
 Each run is two `claude -p` calls with no tools, no saved session and `--safe-mode` (no CLAUDE.md, installed skills or hooks):
 
@@ -44,9 +49,15 @@ The triggering test gives the `name: description` pairs and `triggering.md`, the
 
 Output: `<timestamp>/<scenario>/repN.{prompt,answer,judge}.*`, `trigger/repN.*` and `summary.md` (`scenario | safe | convention | overall | invalid | failing reasons`, also printed). Each `repN.judge.json` also records the answer's `input_tokens`, `output_tokens` and `answer_seconds`.
 
-Every `run.json` records `skills_digest` (a sha256 of the SKILL.md files and script headers the prompts include), `commit` and `tree_dirty`, and `summary.md` prints the digest, so a saved result names the exact skill text it was run on. `--summarize` also reads `trigger/`, so `--save-results` commits the triggering rows.
+Every `run.json` records `skills_digest` (a sha256 of the SKILL.md files, script headers and references the prompts include), `commit` and `tree_dirty`, and `summary.md` prints the digest, so a saved result names the exact skill text it was run on. `skill_digests` (`{skill name: 12 hex digits}`, the same hash one skill at a time) also names the text of the skill under test when other skills changed since: hash that skill at a commit with `SkillSource(<ref>).skill_digests()` to find the matching one. `--summarize` also reads `trigger/`, so `--save-results` commits the triggering rows.
 
-**Without the `claude` CLI.** `omp_bridge.py` runs the same prompts, judge prompt, checks and summary through an omp eval kernel's `completion()` (see its docstring). It records the model every call resolved to (`answer_model_id`, `judge_model_id`, and `resolved_models` in `run.json`), so a run graded by another model than the one answering can be shown to be. Results are comparable with each other, not with `claude -p` runs.
+**Model IDs.** An alias (`sonnet`, `CLI default`) does not say which model answered. Each `repN.judge.json` records `answer_models` and `judge_models`, the model IDs the calls resolved to (the keys of `claude -p`'s `modelUsage`, pi's `model`); `run.json` records the sets seen over the run, and `summary.md`'s Agent line prints them (`not recorded` for older runs). `--rejudge` keeps the answer IDs and records the new judge's.
+
+**Saved results.** `--save-results` writes to `tests/eval/results/<stamp>-<label>`, where the label is `--label` or, when `--out` is not the default, the name of the `--out` directory (`--out tests/eval/out/tt-with` saves as `<stamp>-tt-with`), so runs started the same second into different directories do not collide. A name that is taken gets `-2`, `-3` …: a saved record is never overwritten. The saved `run.json` adds `totals`, `tallies` (every `summary.md` row's safe, convention and overall `[passed, valid]` and invalid count) and the model IDs.
+
+**Comparison tables.** `--table DIR [DIR ...]` prints one Markdown row per directory: label (`run.json`'s, or the directory name), skills (`none`, or the source and the `skill_digests` of the scenarios' skills under test), safe, convention and overall as `passed/valid [Wilson 95%]`, the answer and judge model IDs, and the path. A run directory with `*.judge.json` files is counted as `--summarize` counts it; a results directory reads `run.json`'s `tallies`, or its `summary.md` table when `run.json` predates them, so every number equals the directory's `summary.md`. Fields an older `run.json` lacks show `n/a`. `--table-by-scenario` adds a table with one row per scenario (and the aggregate rows), each cell `overall (safe p/n · convention p/n)`. Paste the output into `../RESULTS.md` instead of copying numbers by hand.
+
+**Without the `claude` CLI.** `omp_bridge.py` runs the same prompts, judge prompt, checks and summary through an omp eval kernel's `completion()` (see its docstring). It records the model every call resolved to from the handle's `attempts` (`answer_models` and `judge_models`, as above; files from before the lists have `answer_model_id`, `judge_model_id` and `resolved_models`, which `--summarize` and `--table` still read), so a run graded by another model than the one answering can be shown to be. Results are comparable with each other, not with `claude -p` runs.
 
 ## Safe, convention and invalid
 

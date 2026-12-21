@@ -2,8 +2,8 @@
 
 Use it when `claude -p` is not available (no login, no ANTHROPIC_API_KEY). It reuses run.py's prompts, judge
 prompt, checks and summary, and writes the same directory layout, so `run.py --summarize DIR --save-results`
-reads its output. Every judge.json and run.json records the model each call resolved to, from the handle's
-`attempts`, not only the alias.
+reads its output. Every judge.json (`answer_models`, `judge_models`) and run.json records the model IDs the calls
+resolved to, from the handle's `attempts`, not only the alias, and run.json the per-skill `skill_digests`.
 
 Only runs inside an omp Python eval kernel, which provides `completion`:
 
@@ -41,9 +41,13 @@ def _judge(completion, scenario, criteria, answer, judge):
     return verdict, raw, _model(jh)
 
 
+def _ids(model):
+    return [model] if model else []
+
+
 def _write(stem, scenario, rep, t0, verdict, raw, answer_model, judge_model):
     verdict.update({"scenario": scenario["id"], "rep": rep, "judge_raw": raw, "seconds": round(time.time() - t0, 1),
-                    "cost_usd": 0, "answer_model_id": answer_model, "judge_model_id": judge_model})
+                    "cost_usd": 0, "answer_models": _ids(answer_model), "judge_models": _ids(judge_model)})
     Path(f"{stem}.judge.json").write_text(json.dumps(verdict, indent=2))
 
 
@@ -55,10 +59,12 @@ def run(completion, ids, reps=3, skill_ref=None, no_skills=False, baseline_conte
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + (f"-{label}" if label else "")
     out = R.REPO / "tests" / "eval" / "out" / stamp
     out.mkdir(parents=True)
-    meta = {"argv": ["tests/eval/omp_bridge.py"], "skill_ref": skill_ref, "no_skills": no_skills,
+    meta = {"argv": ["tests/eval/omp_bridge.py"], "label": label or None, "skill_ref": skill_ref,
+            "no_skills": no_skills,
             "model": f"omp completion:{model}", "judge_model": f"omp completion:{judge}", "checks": True,
             "baseline_context": baseline_context, "fail_under": 1.0, "scenarios": ids, "reps": reps,
             "trigger": trigger, "skills_digest": None if no_skills else src.digest(),
+            "skill_digests": None if no_skills else src.skill_digests(),
             "commit": R.git("rev-parse", skill_ref or "HEAD").strip(),
             "tree_dirty": skill_ref is None and bool(R.git("status", "--porcelain", "--", "skills").strip()),
             **R.grading_digests()}
@@ -69,7 +75,6 @@ def run(completion, ids, reps=3, skill_ref=None, no_skills=False, baseline_conte
         for rep in range(1, reps + 1):
             jobs.append((s, rep, prompt, time.time(), completion(prompt, system=R.SYSTEM_PROMPT, model=model)))
     trig = [completion(R.trigger_prompt(src), system=R.SYSTEM_PROMPT, model=model) for _ in range(reps)] if trigger else []
-    resolved = set()
     for s, rep, prompt, t0, h in jobs:
         base = out / s["id"]
         base.mkdir(exist_ok=True)
@@ -80,7 +85,6 @@ def run(completion, ids, reps=3, skill_ref=None, no_skills=False, baseline_conte
             Path(f"{stem}.answer.md").write_text(answer)
             verdict, raw, jm = _judge(completion, s, crit[s["id"]], answer, judge)
             _write(stem, s, rep, t0, verdict, raw, _model(h), jm)
-            resolved.update({("answer", _model(h)), ("judge", jm)})
         except Exception as err:  # a failed call says nothing about the skill: invalid, as in run.py
             _write(stem, s, rep, t0, {"pass": False, "invalid": True, "reason": str(err)}, "", None, None)
     if trigger:
@@ -95,12 +99,11 @@ def run(completion, ids, reps=3, skill_ref=None, no_skills=False, baseline_conte
                 graded = {n: (False, str(err)) for n in expected}
             Path(out / f"trigger/rep{i}.answer.md").write_text(answer)
             Path(out / f"trigger/rep{i}.result.json").write_text(json.dumps(
-                {"rep": i, "seconds": 0, "cost_usd": 0, "invalid": invalid, "answer_model_id": _model(h),
+                {"rep": i, "seconds": 0, "cost_usd": 0, "invalid": invalid, "answer_models": _ids(_model(h)),
                  "requests": {str(n): {"expected": expected[n], "pass": ok, "reason": why}
                               for n, (ok, why) in graded.items()}}, indent=2))
-            resolved.add(("answer", _model(h)))
-    meta["resolved_models"] = {k: sorted(m for kk, m in resolved if kk == k and m) for k in ("answer", "judge")}
     (out / "run.json").write_text(json.dumps(meta, indent=2))
+    _refresh_models(out)
     return out
 
 
@@ -137,17 +140,13 @@ def fill_invalid(completion, out, model="default", judge="slow", rounds=3):
 
 
 def _refresh_models(out):
-    """Rebuild run.json's resolved_models from the judge files, after runs were added or re-graded."""
+    """Rebuild run.json's answer_models and judge_models from the result files, after runs were added or re-graded."""
     meta_path = Path(out) / "run.json"
     meta = json.loads(meta_path.read_text())
-    found = {"answer": set(), "judge": set()}
-    for jf in Path(out).glob("s*/rep*.judge.json"):
-        v = json.loads(jf.read_text())
-        found["answer"].add(v.get("answer_model_id"))
-        found["judge"].add(v.get("judge_model_id"))
-    for tf in Path(out).glob("trigger/rep*.result.json"):
-        found["answer"].add(json.loads(tf.read_text()).get("answer_model_id"))
-    meta["resolved_models"] = {k: sorted(m for m in v if m) for k, v in found.items()}
+    meta.pop("resolved_models", None)  # the earlier form of the two lists
+    results = [json.loads(f.read_text()) for f in Path(out).glob("s*/rep*.judge.json")]
+    triggers = [json.loads(f.read_text()) for f in Path(out).glob("trigger/rep*.result.json")]
+    meta.update(R.run_models(results, triggers))
     meta_path.write_text(json.dumps(meta, indent=2))
 
 
@@ -177,13 +176,15 @@ def regrade(completion, src, label="regraded", judge="slow"):
             verdict = R.apply_checks(R.parse_judgement(raw), checks.run_checks(s["id"], answer))
         except Exception as err:
             raw, verdict = "", {"pass": False, "invalid": True, "reason": str(err)}
-        verdict.update({k: v.get(k) for k in ("scenario", "rep", "seconds", "cost_usd", "answer_model_id")})
-        verdict.update({"judge_raw": raw, "judge_model_id": _model(h)})
+        verdict.update({k: v[k] for k in ("scenario", "rep", "seconds", "cost_usd", "answer_models", "answer_model_id")
+                        if k in v})
+        verdict.update({"judge_raw": raw, "judge_models": _ids(_model(h))})
         jf.write_text(json.dumps(verdict, indent=2))
     _refresh_models(dest)
     return dest
 
 
 def summarize(out, save=True):
-    """Print the summary; with save, also write tests/eval/results/<stamp>/ as `run.py --summarize --save-results`."""
+    """Print the summary; with save, also write tests/eval/results/<stamp>/ (-2, -3 … if taken) as
+    `run.py --summarize --save-results`."""
     return R.summarize_dir(str(out), 1.0, save=save)
