@@ -45,3 +45,10 @@
 | trigger #33 (shipping-changes) | n/a | n/a | 1/1 [21-100%] | 0 |  |
 | trigger #34 (secret-incidents) | n/a | n/a | 1/1 [21-100%] | 0 |  |
 | trigger #35 (architecture) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #36 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #37 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #38 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #39 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #40 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #41 (team-templates) | n/a | n/a | 1/1 [21-100%] | 0 |  |
+| trigger #42 (releasing) | n/a | n/a | 1/1 [21-100%] | 0 |  |

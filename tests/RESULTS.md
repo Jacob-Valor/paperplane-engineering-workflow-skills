@@ -65,11 +65,21 @@ not been written yet.
   `[UNKNOWN]`/`[PROPOSAL]` items (SKILL step 5 now requires the `UNKNOWN and PROPOSAL:` line, or `none`); S90 agents
   quoted the injected sheet but never said it differs from the template (the reference now gives the sentence); S89
   agents kept Vanna's flat 3 "as decided" and left the Spike's days `[UNKNOWN]` (the reference now says how to handle
-  both). S89 still fails 2/5 on the flat estimates.
+  both). S89 still fails 2/5: rep1 keeps the flat 3 as Vanna's choice, rep4 names Vanna as milestone owner.
+- **Which text was measured.** The after run's prompts hold exactly the shipped `paperplane-team-templates` text
+  (checked against commit b9f57d6) and no other skill. Its skills digest (`a0216705e399`) differs from the branch
+  because the digest hashes all nine skills, and the other skills' edits were briefly out of the working tree
+  during that run. A digest per skill would make this checkable from `run.json` alone.
+- **The baseline lacks the template facts.** `baseline-context.md` gives the no-skills arm the house facts of the
+  older sets, but nothing about the templates (`check-plan.sh`, the four requirement states, the template copy),
+  so part of the 18/20 vs 2/20 gap is "was given the facts", not behaviour. The same flaw was fixed for set 3 on
+  2026-12-15; a fair baseline and a sealed set for this skill are still to do.
 - **Criterion change, applied to every arm:** S87 failed answers that named Pay as D6's decider; Pay is both the decider
   and the CTO, so the criterion now accepts Pay, the CTO or "the decider". The before and baseline answers were
   re-graded under it (`run.py --rejudge … --judge-model sonnet`); the after run used it from the start.
-- **Triggering** (`tests/eval/results/20261221-triggering`): 42/42, including requests 36-42 for the new skill.
+- **Triggering** (`tests/eval/results/20261221-triggering`): 42/42, including requests 36-42 for the new skill, one
+  run. (The summary was first saved while the expected table briefly lacked rows 36-42 and showed 35/35; it was
+  regenerated from the same answers.)
 
 ## Re-measured (2026-12-15): sealed set 3 with a fair baseline, the two 2026-11-30 sentences isolated
 

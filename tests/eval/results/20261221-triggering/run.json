@@ -24,8 +24,8 @@
   "criteria_digest": "f973f2579cef",
   "checks_digest": "fdc34f238977",
   "totals": {
-    "valid": 35,
-    "passed": 35,
+    "valid": 42,
+    "passed": 42,
     "invalid": 0
   }
 }
