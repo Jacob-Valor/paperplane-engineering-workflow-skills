@@ -214,7 +214,7 @@ else
   report PASS claude-guard "committed in .claude/settings.json and .claude/hooks/paperplane-guard.sh"
   if [ ! -f "$local_guard" ]; then report WARN claude-guard-current "cannot compare: no $local_guard"
   elif [ "$vg" = "$(cat "$local_guard")" ]; then report PASS claude-guard-current "same as the installed skills"
-  else report WARN claude-guard-current "differs from the installed skills' guard; $fix"; fi
+  else report WARN claude-guard-current "differs from the installed skills' guard; either may be the newer one: run pnpm dlx skills update -g and this audit again, and only if it still differs $fix"; fi
 fi
 
 assets="$(cd "$(dirname "$0")" && pwd)/../assets/.github"
@@ -230,16 +230,21 @@ elif has "$wfs" paperplane-ready.yml || has "$wfs" paperplane-merge-back.yml; th
   if [ -n "$stale" ]; then report WARN pr-automation-current "missing or differs from the skill's assets:$stale; rerun cp -R <repo-setup>/assets/.github/. .github/"
   else report PASS pr-automation-current "same as the skill's assets"; fi
 fi
-# A repo with a deploy workflow: the production environment (unit-deploy.yml deploys prod into `production`) needs
-# required reviewers, or a dispatched or re-run deploy reaches production with no person approving. The CTO's
-# setting, so only a WARN. Names come from the API's list; nothing is put into an API path.
+# A repo with a deploy workflow: something on GitHub must gate the production environment (unit-deploy.yml deploys
+# prod into `production`). Either required reviewers (private repos: GitHub Enterprise only), or the environment
+# takes only prod-* tags and an active release-tags-* ruleset restricts who creates them. The CTO's setting, so only
+# a WARN. The name put into the API path is one of the two words the jq filter lets through (in any case).
 if has "$wfs" deploy.yml || has "$wfs" deploy.yaml; then
   if prod=$(api "repos/$repo/environments?per_page=100" --jq '[.environments[]? | select(.name | ascii_downcase | . == "production" or . == "prod")]
       | sort_by(.name | ascii_downcase != "production") | first // empty
       | "\([.protection_rules[]? | select(.type == "required_reviewers") | .reviewers // [] | length] | add // 0) \(.name)"'); then
-    if [ -z "$prod" ]; then report WARN prod-environment "no production environment, but a deploy workflow is in .github/workflows; create the production environment with required reviewers (the CTO)"
+    if [ -z "$prod" ]; then report WARN prod-environment "no production environment, but a deploy workflow is in .github/workflows; create the production environment and allow only prod-* tags to deploy to it (the CTO)"
     elif [ "${prod%% *}" -gt 0 ]; then report PASS prod-environment "${prod#* } requires a reviewer (${prod%% *})"
-    else report WARN prod-environment "a dispatched or re-run deploy reaches production without a person; add required reviewers (the CTO) to the ${prod#* } environment"; fi
+    elif from=$(api "repos/$repo/environments/${prod#* }/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type):\(.name)"] | sort | join(" ")') \
+      && [ -n "$from" ] && ! printf '%s\n' "$from" | tr ' ' '\n' | grep -qv '^tag:prod-' \
+      && printf '%s\n' "${rulesets:-}" | grep -E '^release-tags-[^ ]+ active$' >/dev/null; then
+      report PASS prod-environment "${prod#* } deploys only from ${from//tag:/tag }, which a release-tags ruleset protects (a re-run of an old deploy still needs no approval)"
+    else report WARN prod-environment "nothing on GitHub gates a deploy to ${prod#* }; allow only prod-* tags there and protect them with a release-tags ruleset, or add required reviewers (private repos: GitHub Enterprise only)"; fi
   else report WARN prod-environment "cannot read environments (needs admin read): $(lasterr)"; fi
 fi
 if raw .omp/hooks/pre/paperplane-guard.ts >/dev/null; then report PASS omp-guard "committed in .omp/hooks/pre/paperplane-guard.ts"
