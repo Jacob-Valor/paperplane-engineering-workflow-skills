@@ -10,84 +10,62 @@
 #   input: {"tool_name":"Bash","tool_input":{"command":"..."},"cwd":"..."}
 #          {"tool_name":"Edit","tool_input":{"file_path":"..."},"cwd":"..."}
 # Exit codes: 0 allowed · 2 blocked, reason on stderr (Claude Code shows it to
-#             the agent) · 1 could not read the input and it names no tool we guard;
+#             the agent) · 1 could not read the input and it names no tool we guard
+#             (the installed hook command turns that 1 into 2, a block);
 #             input that names the Bash/Edit/Write tools but cannot be read fails closed (2)
 # Needs python3 (3.6+, standard library only): without it every Bash/Edit/Write call is refused.
 #
 # The bash part below only starts the checker: the analysis is the Python program in the
-# heredoc after it. It splits the command the way bash does (quotes, $'...', {a,b}, $( ),
-# heredocs, aliases the command defines) and judges each simple command. The heredoc is
-# part of the hashed text, so the code that runs is the code that was pinned. A checker
-# that crashes, cannot start or runs over 25s refuses the call.
+# heredoc after it. It splits the command the way bash does (quotes, $'...', {a,b}, {a..c}, $( ),
+# $(( )), $IFS, heredocs, aliases the command defines) and judges each simple command. The heredoc
+# is part of the hashed text, so the code that runs is the code that was pinned. A checker
+# that crashes or cannot start refuses the call.
 #
 # Limits: a best-effort guard for an agent that is not trying to evade it, not a
 # sandbox. The git pre-push hook (hooks/git-pre-push) and the server's branch
 # protection and required reviews are the real controls. What this does NOT catch:
 #  - tools other than Bash/Edit/Write/MultiEdit/NotebookEdit (MCP tools, an IDE);
-#  - a ref the guard cannot read: a literal VAR=value in the same command is
-#    followed, but "git push origin $B" with an unknown $B (or $(echo main)) is
-#    allowed while the branch you are on is not develop/uat/main, because blocking
-#    every variable blocked normal work; HEAD:$B is judged the same way. A literal
-#    protected name, "$B:develop", ${B:-default} forms, xargs-fed refs and a protected
-#    current branch are still refused. "$G push" is only caught when the next word
-#    is push, merge or pr, and "$GH api ..." is checked as gh;
-#  - commands built from text it cannot read: files over 64KB, binary files, scripts
-#    nested more than 3 deep, files that do not exist yet (a file this same command
-#    wrote is scanned), stdin from a file, shell aliases and functions defined outside
-#    the command (an alias the command itself defines is followed), GIT_SSH_COMMAND, a hook an earlier command wrote, git config
-#    include.path files (git aliases are expanded; "!" shell aliases are refused);
-#  - eval/source of well-known init generators (ssh-agent -s, direnv export, pyenv
-#    init, brew shellenv, kubectl completion, ...) is allowed; direnv runs .envrc,
-#    which an agent could have written;
-#  - python/node/ruby/perl code beyond a text scan for git/gh command lines (a
-#    command assembled from pieces, or run through a library, passes); code from a
-#    heredoc, here-string or pipe is scanned the same way;
-#  - remote hops it cannot parse (ssh/docker/kubectl running a far-side script, git
-#    inside a Makefile target or a CI job); "docker run img git push ..." is unwrapped;
-#  - pnpm/npm/yarn/bun exec, npx and bunx with more than two options after exec whose
-#    values could be the command: the rest is refused when it names git or gh, but a
-#    script it runs (bash x.sh) is not read;
-#  - protected-file changes made by programs it does not know (python -c
-#    "open(...)", cp from a script), find -delete with a name pattern that does not
-#    mention the file (find . -name '*.json' -delete from the repo root), rm -rf .git
-#    from a subdirectory (../.git), symlinks in a Bash path (the Edit/Write check does
-#    resolve the directory), and a hook-skipping variable set some other way (set -a;
-#    a script's own export);
-#  - a command the guard does not know is checked from its first later word that is
-#    exactly git or gh (mise exec -- git push, uv run git push) or a word starting with
-#    "git "/"gh " (hyperfine 'git push ...'); a tool that builds the git command itself
-#    (make push, its own config) passes;
-#  - git add/commit pathspecs reaching the folder git runs in or above it are refused, and
-#    so is one ending in a $VAR it cannot read; "$ROOT/app" (a variable, then a literal
-#    folder) that happens to name the repo root passes;
-#  - the guard's installers (install-*-hook.sh beside this file) run unread and --uninstall
-#    is refused; a vendored copy (.claude/hooks) reads them like any script and refuses them;
-#  - brace ranges ({1..3}, {a..z}) are not expanded: such a word is judged as written;
-#  - size: over 128KB, over 6000 statements or $( ) nested over 64 deep the guard
-#    stops parsing; it then refuses ("command too large to check; split it") when
-#    the text names git, gh or a protected path, and lets it run otherwise;
-#  - the GitHub token read some other way (GH_TOKEN/GITHUB_TOKEN in the environment,
-#    cat ~/.config/gh/hosts.yml, the OS keychain), and a curl/wget/httpie write whose
-#    URL the guard cannot read ($API/...) or that goes to a host other than
-#    api.github.com, uploads.github.com or a GHE /api/v3 or /api/graphql path;
-#  - git commands that replace the whole tree (git checkout/switch <branch>, gh pr
-#    checkout, pull, merge, reset --hard, stash pop, restore . or a folder above
-#    .claude) can change this file: they are allowed, and the installed hook command
-#    then finds a SHA-256 that differs from the one pinned at install time and blocks
-#    every call until the installer runs again and the session restarts. A new
-#    session loads whatever .claude/settings.json the checkout holds, so review
-#    changes to .claude/ and .omp/ in PRs;
-#  - a hook that Claude Code times out (60s) lets the command run; the checker stops
-#    itself after 25s and refuses the call first. The installed command fails
-#    closed (exit 2) when this file is missing, differs from the hash pinned at
-#    install time, or exits with anything but 0 or 2. The file is read once, hashed
-#    and run from that text (bash -c), so keep it under 128KB (Linux's limit for
-#    one argument; over it the hook fails closed).
+#  - a value it cannot read. A literal VAR=value in the same command is followed. An unknown
+#    variable or substitution as a push target is allowed while the branch you are on is not
+#    develop/uat/main, because blocking every variable blocked normal work; ${VAR-default},
+#    xargs-fed refs, a literal protected name beside it and a protected current branch are
+#    refused. As the command word it is caught only when push, merge or gh words follow;
+#  - text it does not read: files over 64KB, binary files, scripts nested more than 3 deep,
+#    files that do not exist yet (one this command wrote is scanned), stdin from a file, git
+#    include files, and aliases, functions, hooks, PATH and settings made by an earlier command;
+#  - git or gh under another name (a copy, a link) or found through a PATH entry it cannot read;
+#  - shell forms it does not expand: long brace ranges, extended globs, a glob after a command it
+#    does not know, word splitting of variables other than IFS, indirect and transforming ${...};
+#  - what well-known shell-init generators print (eval/source of them is allowed), and
+#    python/node/ruby/perl code beyond a text scan for git/gh command lines;
+#  - remote hops it cannot parse (a far-side script, a Makefile target, a CI job) and tools that
+#    build the git command themselves. A command it does not know is checked from its first later
+#    word that is git, gh or a shell, or a quoted command line starting with git or gh;
+#  - a script run by package-manager exec after more than two options that may take a value;
+#  - protected-file changes by programs it does not know, by a delete pattern that does not
+#    mention the file, or through a symlink or a folder above it in a Bash path (Edit/Write
+#    resolve the directory), and a hook-skipping variable not set on the command line;
+#  - a pathspec that starts with a variable and ends in a literal folder and names the repo root;
+#  - the guard's installers beside this file run unread (--uninstall is refused; a vendored copy
+#    in .claude/hooks reads and refuses them), and this skill's hooks/ and scripts/ stay editable
+#    in a checkout of the skills repo, unless the guard that runs is that checkout's own;
+#  - size: over 128KB, 6000 statements or 64 nested $( ) the guard stops parsing; it refuses
+#    when the text names git, gh or a protected path, and lets it run otherwise;
+#  - the GitHub token read other than through gh or git credential, and a curl/wget/httpie
+#    write whose URL it cannot read or that is no known GitHub API address;
+#  - git commands that replace the whole tree (branch switch, pull, merge, reset, stash pop) can
+#    change this file: the installed hook command then finds a SHA-256 other than the pinned one
+#    and blocks every call until the installer runs again and the session restarts. A new session
+#    loads whatever .claude/settings.json the checkout holds: review .claude/ and .omp/ in PRs.
+# A hook that Claude Code times out (60s) lets the command run, so the checker refuses at 25s.
+# The installed command fails closed (exit 2) when this file is missing, differs from the pinned
+# hash, or exits with anything but 0 or 2. It reads the file once, hashes it and runs that text
+# (bash -c): keep it well under 128KB, Linux's limit for one argument (over it every call blocks).
 set -uo pipefail
 export LC_ALL=C
 
 case "${1:-}" in
-  -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -111,7 +89,7 @@ fi
 # The checker reads its code from the heredoc (stdin) and the hook input from fd 3, so the code that
 # runs is the text that was hashed. -I -S: no PYTHON* variables, user site or site-packages.
 python3 -I -S - "${BASH_SOURCE[0]:-$0}" "$PWD" 3<&0 <<'PY'
-import fnmatch, glob, json, os, re, signal, subprocess, sys
+import fnmatch, glob, json, os, re, signal, sys
 
 
 def _timeout(*_):
@@ -164,6 +142,11 @@ GENCH = NAMECH | frozenset(" .=/:@,-")
 DVSTART = NAMECH | frozenset("@*#?!${-")
 DQSTOP = re.compile(r'["\\$`]')
 WORDSTOP = re.compile(r"[ \t\n&;|()<'\"$\\`]")
+TXSTOP = re.compile(r"[\\$`]")
+ARSTOP = re.compile(r"[\\$`'\"()]")
+RE_BT = re.compile(r"[^`\\]*(?:\\.[^`\\]*)*", re.S)
+RE_IFS = re.compile(r"\$(?:IFS(?![A-Za-z0-9_])|\{IFS(?:\}|([%#/^,@\[]|:(?![-+=?]))))")
+RE_RANGE = re.compile(r"(-?[0-9]{1,9}|[A-Za-z])\.\.(-?[0-9]{1,9}|[A-Za-z])(?:\.\.(-?[0-9]{1,9}))?\Z")
 _LC = {c: c + 32 for c in range(65, 91)}
 MAXCMD, MAXSEG, MAXDEPTH = 131072, 6000, 64
 HOME = os.environ.get("HOME", "")
@@ -184,6 +167,8 @@ CMDWORDS = frozenset("git gh npm npx yarn bun bunx find bash sh zsh dash ksh mks
                      "tee sponge truncate chmod chown chgrp unlink shred ln install rsync dd sed gsed perl ruby awk gawk python "
                      "python2 python3 node nodejs".split())
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh")
+GLOBCMDS = sorted(CMDWORDS | WRAPPERS | {"curl", "wget", "pnpm", "timeout", "gtimeout"})
+LEADWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{")  # a command follows these
 TEXTCMDS = frozenset("echo printf grep egrep fgrep rg ag ack man which whereis type whatis apropos tldr info help test [ [[ "
                      "hash alias complete".split())
 GIT_BUILTINS = frozenset((
@@ -200,7 +185,7 @@ GEN_PREFIXES = ("ssh-agent ", "direnv export ", "direnv hook ", "pyenv init ", "
                 "gh completion ", "npm completion", "pnpm completion", "docker completion ")
 RE_GITGH = re.compile(r"(?:^|[^A-Za-z0-9_-])(?:git|gh)(?:[^A-Za-z0-9_-]|\Z)")
 RE_CODE = re.compile(r"(?:^|[^A-Za-z0-9_-])(git|gh)[ \t\n\r\x0b\x0c]+(.*)$", re.S)
-RE_PMGIT = re.compile(r"[ \t\n\r\x0b\x0c/=](?:git|gh)(?:[^A-Za-z0-9_]|\Z)")
+RE_PMGIT = re.compile(r"[ \t\n\r\x0b\x0c/=](?:git|gh)(?:[^A-Za-z0-9_]|\Z)", re.I)
 RE_GQL_M = re.compile(r"(add|submit)PullRequestReview(?:[^A-Za-z0-9_]|\Z)")
 RE_GQL_E = re.compile(r"(?:^|[^A-Za-z0-9_])event[ \t\n\r\x0b\x0c,]*:[ \t\n\r\x0b\x0c,]*([^ \t\n\r\x0b\x0c,(){}]*)")
 RE_HTTPIE = re.compile(r"[^:=@]*(==|:=@|:=|=@|=|@|:)")
@@ -212,23 +197,34 @@ RE_REFM = re.compile(r"[Cc]reateRef|[Uu]pdateRef|[Dd]eleteRef|[Cc]reateRelease|[
                      r"[Cc]reateTag|[Cc]reateCommitOnBranch")
 RE_HIDEQ = re.compile(r"query=(?:@|.*[\x01\x02\x03])", re.S)
 RE_HIDEE = re.compile(r"event=(?:@|.*[\x01\x02\x03])", re.S)
+# git settings and environment variables whose value is a command git or gh runs
+RE_RUNKEY = re.compile(
+    r"(?:core\.(?:editor|pager|sshcommand|fsmonitor|askpass|gitproxy)|sequence\.editor|pager\..+|diff\.external|"
+    r"interactive\.difffilter|gpg\.(?:.+\.)?program|uploadpack\.packobjectshook|credential\.(?:.+\.)?helper|"
+    r"(?:diff|difftool|merge|mergetool|filter|trailer|remote)\..+\."
+    r"(?:command|cmd|textconv|driver|clean|smudge|process|receivepack|uploadpack))\Z", re.I | re.S)
+RE_RUNENV = re.compile(r"(?:(?:GIT_|GH_)?(?:EDITOR|PAGER|BROWSER)|VISUAL|(?:GIT_|SSH_)ASKPASS|"
+                       r"GIT_(?:SEQUENCE_EDITOR|EXTERNAL_DIFF|SSH|SSH_COMMAND|PROXY_COMMAND))\Z")
+RE_GHCRED = re.compile(r"(?:\S*/)?gh auth git-credential\s*\Z")
+RE_SKILL = re.compile(r"(\S.*/paperplane-shipping-changes)(/(?:hooks|scripts)(?:/\S*)?)?\Z", re.I | re.S)
 
 
 class Block(Exception):
     pass
 
 
-class St:  # what the walk has learned so far; check_string saves and restores edir, VARS and HDBODY
+class St:  # what the walk has learned so far; check_string saves and restores SCOPED
     edir = gdir = GDOVR = SEG_GD = HDBODY = CMD_ALL = self_dir = ""
     PIPE_NEXT_TEXT = PIPE_NEXT_FILE = PIPE_TEXT = PIPE_FILE = SEG_TEXT = SEG_FILE = ""
     ansic = sdepth = XARGS = SEG_PROT = PIPE_PROT = PIPE_NEXT_PROT = PIPE_NEXT = PIPE_IN = SEG_HIDDEN = 0
-    SEGN = CDEPTH = HALT = FORKN = 0
+    SEGN = CDEPTH = HALT = FORKN = GLOBS = 0
     VARS = []          # (name, value), newest last; "@vb"/"@up": (dir, branch) for checkout/switch and branch -u
     WRITTEN = {}       # normalized path -> text this command wrote there
     BARE_SEEN = set()
     PNPM = {}
     CB = {}
-    ALIASES = {}       # alias name=value defined in this command
+    PATHS = []         # folders of a PATH this command sets
+    ALIASES = {}       # alias name=value (or hash -p) defined in this command
     EXPANDING = set()  # aliases being expanded
     COLLECT = []       # (depth, segments): run_seg hands back an alias's commands instead of checking them
     PROT_TREES = []
@@ -236,6 +232,7 @@ class St:  # what the walk has learned so far; check_string saves and restores e
 
 
 S = St
+SCOPED = ["HDBODY", "edir", "VARS", "ansic"] + [k for k in vars(St) if k.startswith("PIPE_")]
 
 
 def block(reason):
@@ -300,7 +297,7 @@ def bq(s):  # bash's printf %q in the C locale, so a rebuilt command reads back 
                    for i, c in enumerate(s))
 
 
-# ------------------------------------------------------------------ paths and the file system
+# ---- paths and the file system
 def norm_path(p):  # //, /./ and /../ collapsed (text only, no symlinks)
     if not p.startswith("/"):
         p = S.edir + "/" + p
@@ -369,6 +366,18 @@ def prot_self(p, d):  # inside a folder that holds the guard
     return d == 1 and p in S.PROT_PARENTS
 
 
+def prot_skill(p, d):  # hooks/ and scripts/ of any copy of this skill, except in a checkout of the skills repo itself
+    m = RE_SKILL.match(p if dyn(p) else norm_path(p))
+    if not m or not (m.group(2) or (d == 1 and os.path.isdir(m.group(1) + "/hooks"))):
+        return False
+    r = S.edir if dyn(p) else os.path.realpath(m.group(1))
+    while len(r) > 1:
+        if os.path.isfile(r + "/tests/scripts/test-hooks.sh") and os.path.exists(r + "/.git"):
+            return False
+        r = r.rpartition("/")[0]
+    return True
+
+
 def prot_lit(p, d=0):  # a guard/settings/hook file (or, with d=1, a directory holding them); case-insensitive
     while True:
         if "//" in p:
@@ -382,6 +391,8 @@ def prot_lit(p, d=0):  # a guard/settings/hook file (or, with d=1, a directory h
     if p.startswith("/") and prot_self(p, d):
         return True
     pl = lc(p)
+    if "paperplane-shipping-changes" in pl and (p.startswith("/") or dyn(p)) and prot_skill(p, d):
+        return True
     for x in PROT_FILES:
         if pl == x or pl.endswith("/" + x):
             return True
@@ -453,7 +464,7 @@ def note_write(p, text, app):  # remember what this command wrote, to scan it if
     S.WRITTEN[np] = old + text
 
 
-# ------------------------------------------------------------------ variables
+# ---- variables
 def var_get(name):
     if name == "PWD":
         return S.edir
@@ -522,11 +533,21 @@ def gen_ok(t):  # one well-known shell-init generator whose output is setup code
     return (base(w) + " " + rest).startswith(GEN_PREFIXES)
 
 
+def glob_cmds(x):  # the commands a command word with an unquoted * ? or [...] can turn into
+    if not ("*" in x or "?" in x or ("[" in x and "]" in x)):
+        return []
+    p = re.sub(r"\[\[:[a-z]+:\]\]", "?", lc(base(x))).replace("[^", "[!")
+    if any(c in ALNUM for c in p):
+        return [n for n in GLOBCMDS if fnmatch.fnmatchcase(n, p)]
+    m = [lc(base(f)) for f in sorted(glob_in_edir(expand_home(x)))[:1]]  # only wildcards: the first file they match
+    return [n for n in m if n in GLOBCMDS]
+
+
 def is_cmd(x):  # words a wrapper (sudo, env, xargs, ssh, ...) may be running
     if x.startswith("./"):
         return True
-    b = strip(base(x), "=")
-    return b in CMDWORDS or (b.startswith("git-") and len(b) > 4) or b.startswith("python3.")
+    b = strip(lc(base(x)), "=")
+    return b in CMDWORDS or (b.startswith("git-") and len(b) > 4) or b.startswith("python3.") or bool(glob_cmds(x))
 
 
 def skipvar(a):  # an environment variable that switches the repo's git hooks off
@@ -541,28 +562,51 @@ def skipvar(a):  # an environment variable that switches the repo's git hooks of
 
 
 def hook_tool(x):  # commands whose hooks the variables above switch off
-    return base(x) in ("git", "pnpm", "npm", "yarn", "bun", "bunx", "npx", "husky", "lefthook", "pre-commit")
+    return lc(base(x)) in ("git", "pnpm", "npm", "yarn", "bun", "bunx", "npx", "husky", "lefthook", "pre-commit")
 
 
 def is_assign(a):  # NAME=value
     return a[:1] in NAMECH and a[:1] not in "0123456789" and "=" in a[1:]
 
 
-# ------------------------------------------------------------------ git
+def run_value(v):  # an editor, pager, helper or driver: git hands it to a shell
+    keep = S.gdir, S.GDOVR, S.XARGS, S.SEG_GD
+    check_string(v)
+    S.gdir, S.GDOVR, S.XARGS, S.SEG_GD = keep
+
+
+def cmd_env(a):  # NAME=value that makes a later program run something
+    k, _, v = a.partition("=")
+    if k == "PATH":
+        S.PATHS = v.split(":")
+    elif k in ("BASH_ENV", "ENV"):  # a file a shell runs first; the shell expands the value
+        scan(v)
+        if k == "BASH_ENV" and dyn2(v):
+            block(R_HIDDEN)
+        check_script("shell", expand_home(v))
+    elif RE_RUNENV.match(k):
+        run_value(v)
+
+
+# ---- git
 def fork_budget():  # every git lookup is a fork; a command that needs hundreds is treated as too big
     S.FORKN += 1
     if S.FORKN > 400:
         too_big()
 
 
-def gitc(*args):  # git on the repository being checked; (exit code, stdout without trailing newlines)
-    pre = ["--git-dir=" + S.GDOVR] if S.GDOVR else ["-C", S.gdir]
-    try:
-        r = subprocess.run(["git"] + pre + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL)
-    except (OSError, ValueError):
-        return 127, ""
+def run_git(*args):  # (exit code, stdout without trailing newlines)
+    import subprocess  # not at the top: most calls look nothing up, and the import takes milliseconds
+    r = subprocess.run(("git",) + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return r.returncode, r.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+
+
+def gitc(*args):  # git on the repository being checked
+    pre = ("--git-dir=" + S.GDOVR,) if S.GDOVR else ("-C", S.gdir)
+    try:
+        return run_git(*(pre + args))
+    except (OSError, ValueError):
+        block("could not start git to look up the branch or config this command uses; refusing to run it unchecked")
 
 
 def pnpm_at(d):  # the dir or its repo root has pnpm-lock.yaml
@@ -570,12 +614,10 @@ def pnpm_at(d):  # the dir or its repo root has pnpm-lock.yaml
         hit = os.path.isfile(d + "/pnpm-lock.yaml")
         if not hit:
             try:
-                r = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                top = r.stdout.decode("utf-8", "surrogateescape").rstrip("\n") if r.returncode == 0 else d
+                rc, top = run_git("-C", d, "rev-parse", "--show-toplevel")
             except (OSError, ValueError):
-                top = d
-            hit = os.path.isfile(top + "/pnpm-lock.yaml")
+                rc, top = 1, ""
+            hit = os.path.isfile((d if rc else top) + "/pnpm-lock.yaml")
         S.PNPM[d] = hit
     return S.PNPM[d]
 
@@ -652,9 +694,8 @@ def check_bare_push(remote):  # what a push with no refspec reaches
 
 
 def check_dynref(r):
-    # A name the guard cannot see is allowed when the branch you are on is not develop/uat/main and the
-    # refspec does not spell a protected destination; the git pre-push hook and the server's branch
-    # protection are the backstop for a variable that holds main. HEAD:$B is judged the same way.
+    # Allowed when the branch you are on is not develop/uat/main and the refspec spells no protected
+    # destination (see the header); HEAD:$B is judged the same way.
     if r.startswith("+"):
         block(R_FORCE)
     if ":" in r:
@@ -935,9 +976,8 @@ def check_git(args):
 
 
 def git_writes_prot(sub, args):
-    # git restore/checkout/checkout-index/update-index/read-tree writing a guard, settings or hook file from
-    # another commit or the index (git checkout evil -- <guard>). A whole-tree write (git checkout <branch>,
-    # pull, reset --hard, restore .) is left to the hash pin in the installed hook command.
+    # Writing a guard, settings or hook file from another commit or the index (git checkout evil -- <guard>).
+    # A whole-tree write is left to the hash pin in the installed hook command.
     staged = wt = False
     for a in args:
         if sub == "read-tree" and a == "-u":  # rewrites the working tree from any tree
@@ -1177,6 +1217,11 @@ def hooky(kv):  # the -c / --config-env form
 
 
 def hooky_kv(k, v):  # settings that skip the hook or aim a push at a protected branch (case-insensitive)
+    if RE_RUNKEY.match(k):
+        if not lc(k).endswith(".helper"):
+            run_value(v)
+        elif v.startswith(("!", "/")) and not RE_GHCRED.match(strip(v, "!")):  # else the name of a git-credential-*
+            run_value(strip(v, "!"))
     k, v = lc(k), lc(v)
     if k.startswith("core.hookspath") or k == "include.path" or gm(k, "includeif.*.path"):
         return True
@@ -1246,7 +1291,7 @@ def check_config(args):  # writing core.hooksPath, hook-skipping aliases or push
         block(R_GITCONFIG)
 
 
-# ------------------------------------------------------------------ gh and the GitHub API
+# ---- gh and the GitHub API
 def api_class(e, write):  # blocks settings, ref, tag and release writes (not comments, labels, PR edits)
     if not write:
         return
@@ -1563,7 +1608,7 @@ def check_gh_api(args):
     api_class(ep, fields)
 
 
-# ------------------------------------------------------------------ package managers
+# ---- package managers
 def pm_run(sh, words):  # what pnpm/npm/yarn/bun exec runs; sh: one shell command line (exec -c)
     if sh:
         j = " ".join(words)
@@ -1575,8 +1620,7 @@ def pm_run(sh, words):  # what pnpm/npm/yarn/bun exec runs; sh: one shell comman
 
 
 def pm_exec(args):  # the words after exec/x/dlx, or after npx/bunx: check the command it runs
-    # An option's arity is not known (--filter app, --package x), so the word after one may be its value:
-    # check from that word and from the next. The rest is refused when it names git or gh or hides a word.
+    # The word after an option may be its value (--filter app): check from that word and from the next. The rest is refused when it names git or gh or hides a word.
     sh = pv = False
     n = 0
     args = list(args)
@@ -1672,7 +1716,7 @@ def check_bun(args):
             return
 
 
-# ------------------------------------------------------------------ commands that run other commands
+# ---- commands that run other commands
 def check_find(args):  # find ... -exec <command> ... ;|+ : check each embedded command
     inexec = False
     sub = []
@@ -1708,7 +1752,7 @@ def check_self(name, args):  # commands that remove or rewrite the guard and its
         if name == "find":
             if prev in ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex"):
                 anyp = anyp or pat_prot(a)
-            elif prev in ("-exec", "-execdir", "-ok", "-okdir") and base(a) in (
+            elif prev in ("-exec", "-execdir", "-ok", "-okdir") and lc(base(a)) in (
                     "rm", "mv", "shred", "unlink", "truncate", "tee", "sponge", "dd", "cp", "install"):
                 dele = True
         prev = a
@@ -1734,6 +1778,10 @@ def check_self(name, args):  # commands that remove or rewrite the guard and its
             last = a
         if is_prot(a, dd):
             anyp = True
+    if name in ("mv", "ln", "cp", "install", "rsync"):  # cp x/.gitconfig ~/
+        prev = expand_home(tdir or last)
+        if any(prot_self(norm_path(prev + "/" + base(a)), 0) for a in args if not a.startswith("-")):
+            block(R_SELF)
     if name in ("rm", "mv", "tee", "sponge", "truncate", "chown", "chgrp", "unlink", "shred", "dd"):
         if anyp:
             block(R_SELF)
@@ -1742,7 +1790,7 @@ def check_self(name, args):  # commands that remove or rewrite the guard and its
             block(R_SELF)
     elif name in ("ln", "cp", "install", "rsync"):
         last = tdir or last
-        if last and is_prot(last, 1):
+        if (last and is_prot(last, 1)) or (name == "ln" and anyp):  # a link to the file is a way to write it
             block(R_SELF)
     elif name == "find":
         if dele and anyp:
@@ -1865,13 +1913,14 @@ def installer_run(args):  # installing is what SKILL.md asks for; --uninstall re
 def later_git(args):  # a command the guard does not know: mise exec -- git push ..., hyperfine 'git push ...'
     for i, a in enumerate(args):
         # A shell or env after the wrapper (mise exec -- bash -c '...') is checked like a command of its own.
-        if a in ("git", "gh", "bash", "sh", "zsh", "dash", "ksh", "env", "sudo") or \
-                (a.startswith("/") and (gm(a, "/*/git", "/*/gh"))) or a.endswith(("/bash", "/sh", "/zsh", "/env")):
+        t = lc(a)
+        if t in ("git", "gh", "bash", "sh", "zsh", "dash", "ksh", "env", "sudo") or \
+                (t.startswith("/") and (gm(t, "/*/git", "/*/gh"))) or t.endswith(("/bash", "/sh", "/zsh", "/env")):
             check_words(args[i:])
             return
         if has_ws(a):
             # Exactly git/gh or a path to it: a sed or awk pattern such as '/git commit -a/p' is text.
-            t = re.split("[" + WS + "]", a.lstrip(WS), maxsplit=1)[0]
+            t = re.split("[" + WS + "]", t.lstrip(WS), maxsplit=1)[0]
             if t in ("git", "gh") or gm(t, "/*/git", "/*/gh"):
                 check_string(a)
 
@@ -1893,7 +1942,6 @@ def check_words(words):
         for seg in segs[:-1]:
             check_words(seg)
         words = (segs[-1] if segs else []) + list(words[1:])
-    # Drop redirections, leading VAR=value assignments and wrapper commands.
     w = []
     skip = 0
     hs = stdinf = sgd = ""
@@ -1960,11 +2008,17 @@ def check_words(words):
             if is_assign(a):
                 if skipvar(a):
                     block(R_SKIPHOOK)
+                cmd_env(a)
                 var_set(a.split("=", 1)[0], a.split("=", 1)[1])
     elif first == "alias":  # alias g='git push': g later in the command runs that
         for a in w[1:]:
             if "=" in a and not a.startswith("-"):
                 S.ALIASES[a.split("=", 1)[0]] = a.split("=", 1)[1]
+    elif first == "hash" and "-p" in w:  # hash -p <file> <name>: name runs that file
+        w = w[w.index("-p") + 1:]
+        for a in w[1:]:
+            S.ALIASES[a] = bq(w[0])
+        return
     elif first == "unset":
         for a in w:
             if not a.startswith("-"):
@@ -1986,10 +2040,12 @@ def check_words(words):
 
     while w:
         a = w[0]
+        t = lc(a)
         if gitenv(a):
             w.pop(0)
         elif is_assign(a):
             skipenv = skipenv or skipvar(a)
+            cmd_env(a)
             asg.append(a)
             w.pop(0)
         elif a == "function":  # function f { ...; }: the body is the commands after the brace
@@ -1997,13 +2053,14 @@ def check_words(words):
         elif a in ("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "select", "case", "esac", "!",
                    "{", "}", "noglob", "nocorrect"):
             w.pop(0)
-        elif a in WRAPPERS or a.endswith(PATH_WRAPPERS):
-            viax = viax or a in ("xargs", "parallel") or a.endswith("/xargs")
+        elif t in WRAPPERS or t.endswith(PATH_WRAPPERS):
+            viax = viax or t in ("xargs", "parallel") or t.endswith("/xargs")
             w.pop(0)
             wrapped = True
             while w and not is_cmd(w[0]):
                 x = w[0]
-                gitenv(x)
+                if not gitenv(x) and is_assign(x):
+                    cmd_env(x)
                 skipenv = skipenv or skipvar(x)
                 if skipenv and hook_tool(x):
                     block(R_SKIPHOOK)
@@ -2013,7 +2070,7 @@ def check_words(words):
                 elif has_ws(x):  # ssh host "git push ...", watch 'git ...'
                     check_string(x)
                 w.pop(0)
-        elif a in ("timeout", "gtimeout") or a.endswith(("/timeout", "/gtimeout")):
+        elif t in ("timeout", "gtimeout") or t.endswith(("/timeout", "/gtimeout")):
             w.pop(0)
             wrapped = True
             while w:
@@ -2032,9 +2089,14 @@ def check_words(words):
         return
     cmd0 = w[0]
     args = w[1:]
-    name = base(cmd0)
+    name = lc(base(cmd0))  # GIT is git on a case-insensitive file system
     if name.startswith("=") and len(name) > 1:  # zsh: =git is the git on PATH
         name = name[1:]
+    if args and S.GLOBS < 2:  # a word on its own: more likely a case pattern than a command
+        S.GLOBS += 1  # sud? g[h] pr merge: at most two globbed command words in a row
+        for a in glob_cmds(cmd0):
+            check_words([a] + args)
+        S.GLOBS -= 1
     if dyn2(cmd0):
         if dyn_cmd(args):
             return
@@ -2076,6 +2138,9 @@ def check_words(words):
             installer_run(args)
             return
         check_script("auto", cmd0)
+    elif S.PATHS and (name in ("git", "gh") or name in SHELLS):
+        for a in S.PATHS:
+            check_script("auto", (a or ".") + "/" + name)
     S.XARGS = viax
     S.SEG_GD = sgd
     if skipenv and hook_tool(name):
@@ -2218,14 +2283,13 @@ def check_shell(args, stdinf):  # bash/sh/zsh ... [options] [-c cmd | script]
             check_script("shell", f)
 
 
-# ------------------------------------------------------------------ the shell parser
+# ---- the shell parser
 def too_big():
-    # Hard limits keep a huge or deeply nested command from running the hook past its timeout (which fails
-    # open): it is refused when the text names git or gh (or a protected path), and let run otherwise.
-    t = re.sub("['\"\\\\]", "", S.CMD_ALL)  # g''it is still git
+    # Hard limits keep a huge or deeply nested command from running the hook past its timeout (which fails open).
+    t = lc(re.sub("['\"\\\\]", "", S.CMD_ALL))  # g''it is still git
     if RE_GITGH.search(t):
         block("command too large to check; split it (it names git or gh)")
-    if any(x in lc(t) for x in (".claude", ".husky", ".omp", ".git/")):
+    if any(x in t for x in (".claude", ".husky", ".omp", ".git/")):
         block("command too large to check; split it (it names a protected path)")
     S.HALT = 1
 
@@ -2245,20 +2309,6 @@ def run_seg(seg):
     S.SEG_HIDDEN = S.SEG_PROT = 0
     check_words(seg)
     S.ansic = 0
-
-
-def match_paren(s, j, d):  # index of the ")" that closes the group, or the end of s
-    n = len(s)
-    while j < n:
-        c = s[j]
-        if c == "(":
-            d += 1
-        elif c == ")":
-            d -= 1
-            if d == 0:
-                return j
-        j += 1
-    return n
 
 
 def find_char(s, j, c):
@@ -2301,7 +2351,25 @@ def ansi_c(s, i):  # s[i] opens $'...': (the text bash makes of it, index of the
     return "".join(out).split("\0", 1)[0], i  # a NUL ends the string
 
 
-def brace_expand(t):  # bash brace expansion of {a,b} (at most 64 words)
+def brace_range(t):  # the words of {a..e}, {1..9} and {1..9..2}; none when it is no range or a long one
+    m = RE_RANGE.match(t)
+    if not m:
+        return []
+    a, b = m.group(1), m.group(2)
+    num, step = a[-1] in "0123456789", abs(int(m.group(3) or 1)) or 1
+    if num != (b[-1] in "0123456789"):
+        return []
+    lo, hi = (int(a), int(b)) if num else (ord(a), ord(b))
+    if abs(hi - lo) // step >= 64:
+        return []
+    r = range(lo, hi + 1, step) if hi >= lo else range(lo, hi - 1, -step)
+    if not num:
+        return [chr(k) for k in r]
+    pad = max(len(a), len(b)) if re.match("-?0[0-9]", a) or re.match("-?0[0-9]", b) else 0  # {01..10}
+    return [str(k).zfill(pad) for k in r]
+
+
+def brace_expand(t):  # bash brace expansion of {a,b} and {a..c} (at most 64 words)
     todo, done = [t], []
     while todo and len(todo) + len(done) < 64:
         w = todo.pop(0)
@@ -2315,10 +2383,12 @@ def brace_expand(t):  # bash brace expansion of {a,b} (at most 64 words)
                 cuts.append(k)
             elif c == "}" and depth:
                 depth -= 1
-                if depth == 0 and cuts:
+                if depth == 0:
                     edges = [start] + cuts + [k]
-                    todo[:0] = [w[:start] + w[a + 1:b] + w[k + 1:] for a, b in zip(edges, edges[1:])]
-                    break
+                    parts = [w[a + 1:b] for a, b in zip(edges, edges[1:])] if cuts else brace_range(w[start + 1:k])
+                    if parts:
+                        todo[:0] = [w[:start] + p + w[k + 1:] for p in parts]
+                        break
         else:
             done.append(w)
     return done + todo
@@ -2328,6 +2398,61 @@ def subst_mark(body):
     return "$" + (ETX if gen_ok(body) else STX)
 
 
+def backtick(s, i, esc="$`\\\\"):  # s[i] opens `...`: check it; (index of the closing one, marker)
+    m = RE_BT.match(s, i + 1)
+    body = re.sub(r"\\([" + esc + "])", r"\1", m.group())
+    check_string(body)
+    return m.end(), subst_mark(body)
+
+
+def subst(s, i):  # s[i:] starts with "$(": check it; (index of the closing parenthesis, marker)
+    if s.startswith("$((", i):
+        j = scan(s, i + 3, True)
+        if j >= 0:
+            return j + 1, "$" + STX
+        S.SEGN += 60  # $((cmd) | cmd2): a substitution after all, read a second time
+        if S.SEGN > MAXSEG:
+            too_big()
+    j = check_string(s, i + 2, True)
+    return j, subst_mark(s[i + 2:j])
+
+
+def scan(s, i=0, arith=False):
+    # Text bash expands without reading it as commands: a heredoc body, or the inside of $(( )). Checks the
+    # substitutions in it. For $(( )): the index of the first ")" of the closing "))", or -1 when it is none.
+    q = ""
+    d, end = 1, -1
+    stop = ARSTOP if arith else TXSTOP
+    S.CDEPTH += 1
+    if S.CDEPTH > MAXDEPTH:
+        too_big()
+    while not S.HALT:
+        m = stop.search(s, i)
+        if not m:
+            break
+        i = m.start()
+        c = s[i]
+        if c == "\\":
+            i += 1
+        elif c == "`":
+            i = backtick(s, i)[0]
+        elif c == "$":
+            if s.startswith("$(", i):
+                i = subst(s, i)[0]
+        elif q or c in "'\"":
+            q = "" if c == q else q or c
+        elif c == "(":
+            d += 1
+        else:
+            d -= 1
+            if d == 0:
+                end = i if s.startswith("))", i) else -1
+                break
+        i += 1
+    S.CDEPTH -= 1
+    return end
+
+
 def emit(seg, t, ub):  # a finished word; {a,b} becomes the words bash makes of it
     if ub == 7 and not dyn(t) and not is_assign(t):
         seg.extend(w for w in brace_expand(t) if w)  # bash drops an empty word: {push,}
@@ -2335,20 +2460,22 @@ def emit(seg, t, ub):  # a finished word; {a,b} becomes the words bash makes of 
         seg.append(t)
 
 
-def check_string(s):
+def check_string(s, i=0, close=False):
     # Split a command line into simple commands (on ; & | && || newlines, ( ) ) and words, honouring quotes
     # and backslashes; check each command. $(...) and `...` are checked on their own and leave a marker in
-    # the word that holds them; $VAR and ${...} leave a marker too. ( ) scopes cd. Heredoc bodies are skipped
-    # (but checked when a shell reads them); << inside $(( )), (( )) and [[ ]] is not a heredoc.
-    n = len(s)
-    i = 0
+    # the word that holds them, as $VAR and ${...} do. ( ) scopes cd. A heredoc body is checked as commands
+    # when a shell reads it, and for substitutions when its delimiter is not quoted. close: s[i] is the first
+    # character inside $( ); stop at the ")" that ends it and return its index.
+    n = end = len(s)
     q = ""
     tok = ""
     has = False
-    ub = 0  # an unquoted {, "," and } in the word: brace expansion
-    hdskip = arend = -1
+    ub = 0  # an unquoted {, "," or .., and } in the word: brace expansion
+    hdskip = ardepth = -1  # ardepth: how many ( were open where (( started
+    ncase = 0  # case ... esac commands that are open: a ")" there ends a pattern
     dbr = False
-    saved = (S.HDBODY, S.edir, list(S.VARS))
+    saved = [getattr(S, k) for k in SCOPED]
+    S.VARS = list(S.VARS)
     stack = []
     seg = []
     S.HDBODY = ""
@@ -2361,17 +2488,11 @@ def check_string(s):
             if c == q:
                 q = ""
             elif q == '"' and c == "`":
-                j = find_char(s, i + 1, "`")
-                body = s[i + 1:j]
-                check_string(body)
-                i = j
-                tok += (subst_mark(body))
+                i, t = backtick(s, i, '"$`\\\\')
+                tok += t
             elif q == '"' and s.startswith("$(", i):
-                j = match_paren(s, i + 2, 1)
-                body = s[i + 2:j]
-                check_string(body)
-                i = j
-                tok += (subst_mark(body))
+                i, t = subst(s, i)
+                tok += t
             elif q == '"' and c == "$":
                 if s[i + 1:i + 2] in DVSTART and i + 1 < n:
                     xv, i = dollar_var(s, i)
@@ -2394,8 +2515,16 @@ def check_string(s):
                 tok += (s[i:j])
                 i = j - 1
         else:
-            if c == "(" and s.startswith("((", i) and i > arend:
-                arend = match_paren(s, i, 0)  # arithmetic: << in here is a shift, not a heredoc
+            if c == "$" and s.startswith(("$IFS", "${IFS"), i) and not is_assign(tok):
+                m = RE_IFS.match(s, i)
+                if m and m.group(1):  # ${IFS:0:1}, ${IFS%x}: a separator or nothing
+                    block(R_DYNCMD)
+                if m:  # it separates words, unless this command emptied it
+                    i = m.end()
+                    if var_get("IFS") == "":
+                        continue
+                    i -= 1
+                    c = " "
             if c in "'\"":
                 if tok.endswith("$"):  # $'..' and $"..": decoded, and a push naming one is still refused
                     tok = tok[:-1]
@@ -2411,12 +2540,8 @@ def check_string(s):
             elif c == "$":
                 nx = s[i + 1:i + 2]
                 if nx == "(":
-                    j = match_paren(s, i + 2, 1)
-                    body = s[i + 2:j]
-                    if not s.startswith("$((", i):
-                        check_string(body)
-                    i = j
-                    tok += (subst_mark(body))
+                    i, t = subst(s, i)
+                    tok += t
                 elif nx and nx in DVSTART:
                     xv, i = dollar_var(s, i)
                     tok += (xv)
@@ -2424,12 +2549,9 @@ def check_string(s):
                     tok += (c)
                 has = True
             elif c == "`":
-                j = find_char(s, i + 1, "`")
-                body = s[i + 1:j]
-                check_string(body)
-                i = j
+                i, t = backtick(s, i)
+                tok += t
                 has = True
-                tok += (subst_mark(body))
             elif c == "\\":
                 i += 1
                 c = s[i:i + 1]
@@ -2449,12 +2571,12 @@ def check_string(s):
                 ub = 0
             elif c in "&\n;|()":
                 t = tok
-                if c == "&" and has and t[-1:] in (">", "<"):
+                if (c == "&" and has and t[-1:] in (">", "<")) or \
+                        (c in "()" and "$" + SOH + "{" in t and t.count("{") > t.count("}")):  # ${x%)}
                     tok += c
                 else:
                     if c == "(" and t == "<":  # <( ... ): the shell reads a command's output
-                        j = match_paren(s, i + 1, 1)
-                        t = "<" + (ETX if gen_ok(s[i + 1:j]) else STX)
+                        t = "<" + (ETX if gen_ok(s[i + 1:find_char(s, i, ")")]) else STX)
                     if has:
                         if t == "]]":
                             dbr = False
@@ -2463,6 +2585,11 @@ def check_string(s):
                     has = False
                     ub = 0
                     if seg:
+                        k = next((w for w in seg if w not in LEADWORDS), "")
+                        if k == "case" and seg[-1] != "esac":
+                            ncase += 1
+                        elif k == "esac" and ncase:
+                            ncase -= 1
                         run_seg(seg)
                         if c == "|":
                             S.PIPE_NEXT, S.PIPE_NEXT_TEXT, S.PIPE_NEXT_FILE, S.PIPE_NEXT_PROT = \
@@ -2473,9 +2600,20 @@ def check_string(s):
                         S.PIPE_NEXT = 0
                         S.PIPE_NEXT_TEXT = S.PIPE_NEXT_FILE = ""
                     if c == "(":
-                        stack.append((S.edir, list(S.VARS)))
-                    elif c == ")" and stack:
-                        S.edir, S.VARS = stack.pop()
+                        if ardepth < 0 and s.startswith("((", i):  # arithmetic: << in here is a shift, not a heredoc
+                            ardepth = len(stack)
+                        stack.append((S.edir, list(S.VARS), ncase))
+                        ncase = 0
+                    elif c == ")":
+                        if ncase:
+                            pass
+                        elif stack:
+                            S.edir, S.VARS, ncase = stack.pop()
+                            if len(stack) == ardepth:
+                                ardepth = -1
+                        elif close:
+                            end = i
+                            break
                     elif c == "\n":
                         dbr = False
                         if hdskip >= 0:
@@ -2488,7 +2626,7 @@ def check_string(s):
             elif c == "<":
                 # one pending heredoc per line; a second one on the same line wins
                 if s.startswith("<<", i) and s[i + 2:i + 3] != "<" and (i == 0 or s[i - 1] != "<") and not dbr \
-                        and i > arend:
+                        and ardepth < 0:
                     j = i + 2
                     hds = s[j:j + 1] == "-"
                     if hds:
@@ -2496,11 +2634,13 @@ def check_string(s):
                     while s[j:j + 1] in (" ", "\t") and j < n:
                         j += 1
                     hd = []
+                    k = j
                     while j < n and s[j] not in " \t\n;&|()<>":
                         if s[j] not in "'\"\\":
                             hd.append(s[j])
                         j += 1
                     hd = "".join(hd)
+                    literal = len(hd) < j - k  # a quoted delimiter: bash expands nothing in the body
                     k = find_char(s, j, "\n")  # the body: the lines after this one up to the delimiter line
                     body = ""
                     hdskip = -1
@@ -2508,8 +2648,11 @@ def check_string(s):
                     if not hds and k < n:
                         line = "\n" + s[k + 1:] + "\n"
                         e = line.find("\n" + hd + "\n")
+                        e2 = line.find("\n" + hd + ")", 0, e if e >= 0 else len(line)) if close else -1
+                        if e2 >= 0:  # EOF) ends the heredoc and the $( ) around it
+                            e = e2
                         if e >= 0:
-                            hdskip = k + e + 1 + len(hd)
+                            hdskip = k + e + 1 + len(hd) - (e2 >= 0)
                             S.HDBODY = line[1:e] + "\n" if e > 1 else ""
                         k = n
                     while k < n:
@@ -2518,11 +2661,18 @@ def check_string(s):
                         k = e
                         if hds:
                             line = line.lstrip("\t")
-                        if line == hd:
-                            hdskip = k
+                        e2 = close and line.startswith(hd + ")")
+                        if line == hd or e2:
+                            hdskip = s.find(hd + ")", k - len(line)) + len(hd) - 1 if e2 else k
                             S.HDBODY = body
                             break
                         body += line + "\n"
+                    if S.HDBODY and not literal:
+                        try:
+                            scan(S.HDBODY)
+                        except Block as b:
+                            raise Block("bash runs $(...) and `...` in a heredoc unless its delimiter is quoted "
+                                        "(<<'EOF'): " + b.args[0])
                 tok += (c)
                 has = True
             else:
@@ -2533,17 +2683,19 @@ def check_string(s):
                 has = True
                 i = j - 1
                 if "{" in t or "," in t or "}" in t:
-                    ub |= ("{" in t) | ("," in t) << 1 | ("}" in t) << 2
+                    ub |= ("{" in t) | ("," in t or ".." in t) << 1 | ("}" in t) << 2
         i += 1
     if has:
         emit(seg, tok, ub)
     if seg and not S.HALT:
         run_seg(seg)
-    S.HDBODY, S.edir, S.VARS = saved
+    for k, v in zip(SCOPED, saved):
+        setattr(S, k, v)
     S.CDEPTH -= 1
+    return end
 
 
-# ------------------------------------------------------------------ input
+# ---- input
 def unreadable_tool(text):  # input that is not JSON we can parse: still block it when it names a tool we guard
     t = re.sub("[" + WS + "]", "", text)
     if t in ("", "null"):  # no tool call at all
@@ -2611,6 +2763,10 @@ def main():
         prot_add("tree", omp_agent + "/hooks/pre")
         prot_add("parent", omp_agent + "/hooks")
         prot_add("parent", omp_agent)
+    if HOME:  # git's user-level config can set core.hooksPath
+        for f in (HOME + "/.gitconfig", (os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") + "/git/config"):
+            prot_add("tree", f)
+            prot_add("tree", os.path.realpath(f))
 
     try:
         if tl != "bash":

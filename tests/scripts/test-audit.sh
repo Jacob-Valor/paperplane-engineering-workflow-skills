@@ -209,7 +209,7 @@ says "audit: names the missing guard script" '^FAIL  claude-guard .*paperplane-g
 compliant
 serve "repos/$R/contents/.claude/hooks/paperplane-guard.sh?ref=develop" "$(sed 's/merge/MERGE/' "$GUARD")"
 expect "audit: outdated vendored guard is a WARN only" 0 bash "$A" "$R"
-says "audit: names the outdated guard" '^WARN  claude-guard-current .*install-claude-hook\.sh --commit'
+says "audit: a differing guard: update the skills before refreshing" '^WARN  claude-guard-current .*skills update -g and this audit again, and only if it still differs .*install-claude-hook\.sh --commit'
 
 compliant
 serve "repos/$R/contents/.omp/hooks/pre/paperplane-guard.ts?ref=develop" ""
@@ -373,10 +373,36 @@ expect "audit: an environment named prod counts" 0 bash "$A" "$R"
 says "audit: prod environment passes" '^PASS  prod-environment +prod requires a reviewer'
 serve "repos/$R/environments?per_page=100" "$(envs uat:1 Production:-)"
 expect "audit: production without required reviewers is a WARN only" 0 bash "$A" "$R"
-says "audit: names the unreviewed production" '^WARN  prod-environment +a dispatched or re-run deploy reaches production without a person; add required reviewers \(the CTO\) to the Production environment'
+says "audit: names the ungated production" '^WARN  prod-environment +nothing on GitHub gates a deploy to Production; '
 serve "repos/$R/environments?per_page=100" "$(envs production:0)"
 expect "audit: a required_reviewers rule with no reviewers is a WARN only" 0 bash "$A" "$R"
-says "audit: empty reviewer list warns" '^WARN  prod-environment +a dispatched or re-run deploy'
+says "audit: empty reviewer list warns" '^WARN  prod-environment +nothing on GitHub gates a deploy to production; '
+# No reviewers, but only prod-* tags can deploy and a ruleset protects them (GitHub Team has no reviewers on private repos).
+policies() { # policies type:name...
+  local p s=""
+  for p in "$@"; do s="$s${s:+,}{\"type\":\"${p%%:*}\",\"name\":\"${p#*:}\"}"; done
+  echo "{\"total_count\":$#,\"branch_policies\":[$s]}"
+}
+POL="repos/$R/environments/production/deployment-branch-policies"
+serve "repos/$R/environments?per_page=100" "$(envs production:-)"
+serve "$POL" "$(policies 'tag:prod-*')"
+expect "audit: production limited to protected prod-* tags passes" 0 bash "$A" "$R"
+says "audit: names the tag gate" '^PASS  prod-environment +production deploys only from tag prod-\*, '
+serve "$POL" "$(policies 'tag:prod-*' 'branch:develop')"
+expect "audit: a branch that can deploy too is a WARN only" 0 bash "$A" "$R"
+says "audit: tags plus a branch warns" '^WARN  prod-environment +nothing on GitHub gates'
+serve "$POL" "$(policies 'branch:prod-*')"
+expect "audit: a branch pattern is not the tag gate" 0 bash "$A" "$R"
+says "audit: branch prod-* warns" '^WARN  prod-environment +nothing on GitHub gates'
+serve "$POL" "$(policies)"
+expect "audit: an empty policy list is a WARN only" 0 bash "$A" "$R"
+says "audit: empty policy list warns" '^WARN  prod-environment +nothing on GitHub gates'
+serve "$POL" "$(policies 'tag:prod-*')"
+serve "repos/$R/rulesets" "$(rulesets protect-develop-uat-main:active release-tags-owner-only:disabled)"
+expect "audit: an inactive tag ruleset is a WARN only" 0 bash "$A" "$R"
+says "audit: unprotected prod-* tags warn" '^WARN  prod-environment +nothing on GitHub gates'
+serve "repos/$R/rulesets" "$(rulesets protect-develop-uat-main:active release-tags-owner-only:active)"
+serve "$POL" ""
 serve "repos/$R/environments?per_page=100" "$(envs uat:1)"
 expect "audit: deploy workflow without a production environment is a WARN only" 0 bash "$A" "$R"
 says "audit: names the missing production environment" '^WARN  prod-environment +no production environment'

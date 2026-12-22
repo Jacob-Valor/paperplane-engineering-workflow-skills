@@ -9,7 +9,9 @@
 // cwd: a cwd the agent picks could hold an empty paperplane-guard.sh that allows everything.
 // The installers pin the guard's SHA-256 below. The guard file is read on every call, so a checkout, pull or
 // edit could swap in other code; omp loads this file once per session, so a guard that no longer matches the
-// pin blocks every call until the installer runs again (or an updated adapter is pulled) and omp restarts.
+// pin blocks every call until the installer runs again and omp restarts. With the committed adapter that also
+// happens on a branch with another version of the guard, or none: there a restart alone is enough, as it loads
+// that branch's adapter.
 // The text that was hashed is the text that runs (bash -c), so the file cannot change in between.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -19,8 +21,10 @@ import { fileURLToPath } from "node:url";
 
 const GUARD_SHA256 = "";
 // install-omp-hook.sh writes the command that reinstalls the hooks from its skill folder here; the committed
-// adapter (install-claude-hook.sh --commit) leaves it empty, as teammates' skill folders differ.
+// adapter (install-claude-hook.sh --commit) leaves it empty: reinstalling would rewrite the branch's files.
 const REINSTALL_HOOKS = "";
+// The advice in install-claude-hook.sh --commit, for omp.
+const COMMITTED_ADVICE = "This branch probably has another version of the guard, or none. Restart the session, which loads the hook of this branch, or switch back to the previous branch in your own terminal. Do not reinstall the guard: that would change the committed files of this branch";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -59,7 +63,7 @@ export default function paperplaneGuard(pi: HookApi): void {
     const cwd = typeof event.input?.cwd === "string" ? event.input.cwd : (ctx?.cwd ?? process.cwd());
     const guard = findGuard();
     if (!guard) {
-      return { block: true, reason: "paperplane guard: the guard script was not found (paperplane-guard.sh beside this hook, or .claude/hooks/paperplane-guard.sh in the repo this hook is committed to); install it again" };
+      return { block: true, reason: "paperplane guard: the guard script was not found (paperplane-guard.sh beside this hook, or .claude/hooks/paperplane-guard.sh in the repo this hook is committed to); refusing to run unchecked. " + (REINSTALL_HOOKS ? "Install it again" : COMMITTED_ADVICE) };
     }
     if (!/^[0-9a-f]{64}$/.test(GUARD_SHA256)) {
       return { block: true, reason: "paperplane guard: this adapter has no pinned guard hash; install it with install-claude-hook.sh --commit or install-omp-hook.sh" };
@@ -68,10 +72,10 @@ export default function paperplaneGuard(pi: HookApi): void {
     try {
       const bytes = readFileSync(guard);
       if (createHash("sha256").update(bytes).digest("hex") !== GUARD_SHA256) {
-        const fix = REINSTALL_HOOKS
-          ? `${REINSTALL_HOOKS} and restart the session`
-          : "bash <skills>/paperplane-shipping-changes/hooks/reinstall-hooks.sh in this repo (or pull the updated .omp/hooks/pre/paperplane-guard.ts) and restart the session";
-        return { block: true, reason: `paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked. If it is a reviewed guard update, re-run the installer (or pull the updated .omp/hooks/pre/paperplane-guard.ts) and restart omp: ${guard}. To install it: ${fix}` };
+        const advice = REINSTALL_HOOKS
+          ? `If it is a reviewed guard update, reinstall the hooks. To install it: ${REINSTALL_HOOKS} and restart the session`
+          : COMMITTED_ADVICE;
+        return { block: true, reason: `paperplane guard: the guard file changed since it was installed (a checkout, pull or edit replaced it); refusing to run unchecked: ${guard}. ${advice}` };
       }
       text = bytes.toString("utf8");
     } catch (err) {
