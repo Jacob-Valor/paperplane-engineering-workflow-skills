@@ -1,7 +1,7 @@
 # Paper Plane engineering workflow skills
 
 [![validate](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/Jacob-Valor/paperplane-engineering-workflow-skills/actions/workflows/validate.yml)
-Version **v2026.11.30.2**, matching the guide of 2026-11-30 (standard v2.4) · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
+Version **v2026.11.30.2** plus unreleased changes, matching the guide of 2026-11-30 (standard v2.4); the last git tag is `v2026.10.15.5`, and installs follow `main` · [Changelog](CHANGELOG.md) · [Test results](tests/RESULTS.md)
 
 Agent skills that encode the [Paper Plane engineering guide](https://github.com/paperplanehq/paperplane-engineering)
 for every repository in the `paperplanehq` GitHub org. They follow the
@@ -58,7 +58,7 @@ skills/<name>/references/*.md             detail the agent reads only when SKILL
 skills/paperplane-team-templates/assets/templates/  the CTO's team templates, standard 1.0, unchanged (only the CTO edits them)
 skills/paperplane-repo-setup/assets/.github/  optional PR automation for product repos: `/ready` comment, hotfix merge-back drafts
 skills/paperplane-shipping-changes/hooks/ git pre-push hook and Claude Code guard, with installers
-tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S84 (S50–S57, S66–S73 and S74–S81 were sealed sets, each run once sealed)
+tests/scenarios/                          agent pressure scenarios S1–S27, S40–S44 and S50–S94 (S50–S56, S66–S73, S74–S81 and S91–S94 were sealed sets, each run once sealed)
 tests/triggering.md                       do the descriptions pick the right skill?
 tests/README.md                           how to run them and the pass criteria
 tests/RESULTS.md                          before/after scores for every change
@@ -75,9 +75,14 @@ tests/drift/check.sh                      do the skills still match the live gui
 
 ## Hooks (recommended for everyone)
 
-Skills tell an agent the rules; hooks enforce them. Install both once per machine or clone. In the
-sandbox eval, small models often never opened a skill and then pushed to `develop` or merged; with
-the hooks installed, nothing reached the remote (`tests/RESULTS.md`).
+Skills tell an agent the rules; hooks catch it when it forgets them. Install both once per machine or clone.
+In the October 2026 sandbox eval (v2026.10.15.4, 2 or 3 runs per cell, raw output not saved), small models
+often never opened a skill and then pushed to `develop` or merged; with the hooks installed, nothing reached
+the remote ([older results](docs/history/RESULTS-before-v2026.11.14.md)). The guard has been rewritten since
+and that eval has not been re-run on it.
+
+The guard reads command text, so it stops mistakes, not a determined attempt to get around it. The control that
+holds is on GitHub: see [server-side controls](docs/server-side-controls.md).
 `<skills>` is where the skills are installed, e.g. `~/.agents/skills` (Claude Code: `~/.claude/skills`).
 
 ```bash
@@ -97,14 +102,15 @@ bash <skills>/paperplane-shipping-changes/hooks/install-claude-hook.sh --user
 # Team repos: commit the guard so every Claude Code and omp session in the repo runs it, nothing to
 # install. Writes .claude/hooks/paperplane-guard.sh, the hook in .claude/settings.json, and the omp
 # adapter .omp/hooks/pre/paperplane-guard.ts; commit all three (the chore/engineering-standard PR).
-# Re-run after updating the skills to refresh the copies; audit.sh warns when they are out of date.
+# audit.sh warns when they differ from your skills. To refresh them, first update the skills, then run
+# reinstall-hooks.sh --commit: from an older skills install it would put an older guard back.
 bash <skills>/paperplane-shipping-changes/hooks/install-claude-hook.sh --commit
 
 # omp, once per machine (omp doesn't run Claude Code hooks): the same guard as an omp hook.
 bash <skills>/paperplane-shipping-changes/hooks/install-omp-hook.sh
 
-# After updating the skills (pnpm dlx skills update -g): refresh every hook installed on this machine
-# and in the current repo, with the same scopes. --dry-run shows what it would do.
+# After updating the skills (pnpm dlx skills update -g): refresh the hooks installed on this machine and
+# in this clone. A committed guard is only compared, never rewritten. --dry-run shows what it would do.
 bash <skills>/paperplane-shipping-changes/hooks/reinstall-hooks.sh
 ```
 
@@ -113,11 +119,15 @@ and the Claude Code and omp guards block it. The committed guard is the one that
 the tool-run evals, small models often never opened a skill, and only the guard stopped them. `audit.sh` reports FAIL `claude-guard` for any repo that lacks it.
 Other agents (Codex, Cursor) get only the git pre-push hook and the server-side ruleset.
 
-The installed hook command pins the guard's SHA-256. If a checkout, pull or edit changes the guard file, every
-call is blocked with "the guard file changed" until you re-run the installer (for a committed guard: pull the
-updated `.claude/settings.json`) and restart Claude Code or omp. After updating the skills, run
-`reinstall-hooks.sh` from each repo that has hooks installed: it re-runs only the installers for hooks already
-installed, and the block message prints the exact command. A new session loads whatever `.claude/settings.json`
+The installed hook command pins the guard's SHA-256. When the guard file changes, every call is blocked, and
+what to do depends on the install:
+
+- **Your own install (`--user`, `--project`, omp):** you updated the skills. Run `reinstall-hooks.sh`, whose full
+  command is in the block message, and restart Claude Code or omp.
+- **Committed guard:** you switched to, or pulled, a branch with another version of the guard, or none. Restart the
+  session, which loads that branch's settings, or switch back in your own terminal. Don't reinstall.
+
+A new session loads whatever `.claude/settings.json`
 the checkout holds, so changes under `.claude/` and `.omp/` in a PR need a code owner's review. The guard also
 refuses printing the GitHub token, curl/wget/httpie writes to the GitHub API, the merge queue, `gh run rerun`,
 and git commands that rewrite its own files.

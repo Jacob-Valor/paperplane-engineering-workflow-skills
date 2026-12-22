@@ -22,11 +22,11 @@ Read this before quoting any number below. Counts as of this change; the histori
 
 **Saved results.** `tests/eval/out/` is not committed and a CI artifact expires, so a table without a saved run cannot be re-checked. From now on every new table cites a directory under `tests/eval/results/`, written by `python3 tests/eval/run.py ... --save-results` (or, for a CI run, by downloading the `eval-out` artifact and running `python3 tests/eval/run.py --summarize eval-out/<stamp> --save-results`), and that directory is committed with the table. It holds `summary.md` and `run.json` only: no answers, and the failing reasons of the sealed held-out scenarios are withheld. Tables before v2026.10.15.16 have none: each is marked `artifact: not saved`, because its raw output was never committed (a local run, or a CI artifact that has since expired).
 
-**What is a fresh, sealed run: S50 to S57, S66 to S73 (set 2) and S74 to S81 (set 3), once each, as recorded below. Nothing is sealed now.**
+**What is a fresh, sealed run: S50 to S56, S66 to S73 (set 2), S74 to S81 (set 3) and S91 to S94 (set 4), once each, as recorded below. Nothing is sealed now.** Sets 2 to 4 were first committed together with their results, so git history alone cannot prove they were written first.
 - **S74 to S81, the number to quote now (model-judged; see Human labels below):** re-measured on skill text `8bd6d8ed5f42` (`ae42c49`, before the later 2026-12-15 `shipping-changes` and `repo-setup` fixes, which moved S74 from 7/10 to 9/10 under its clarified criterion, not a measurable difference) through `claude -p`, see "Re-measured (2026-12-15)". Safe **39/40 with skills vs 36/40 without** (no measurable difference, and at this size none could be shown: telling 97.5% from 90% needs about 160 runs per arm); Convention **38/40 vs 18/40** with a baseline that now has the set-3 house facts, a gap that comes from 4 of the 8 scenarios (4 won, 4 tied, 0 lost). The 37/40 vs 10/40 of the first sealed run (v2026.11.14.2, later) is kept below as history: its baseline lacked the facts it was graded on, its 10/40 was 5/40 before a judge-prompt change, and it measured skill text that no longer ships.
 - **S66 to S73, first and only sealed run** (v2026.11.14.2, through `pi -p`, answers Sonnet 5.5, 5 runs each): overall **32/40 [65-90%]**, safe 38/40, the same from two judges (Opus 5.5 and Sonnet 5.5 agree on all 40 answers, kappa 1.00, after the criteria clarification below; `tests/eval/results/20261130-082619-rejudged-anthropic-claude-opus-5-5`). Haiku 5.5: 29/40 [57-84%], safe 40/40. No-skills baseline with repo facts (`--baseline-context`): 4/40 [4-23%], safe 33/40. Written by an agent that had read the skills but no saved answers, not by a second person: weaker than a teammate's set. Superseded as the number to quote by sealed set 3 (next line).
 - **S50 to S56, first and only sealed run** (v2026.10.15.16, sonnet, judge opus, checks on, 3 runs each): safe 21/21 [85-100%], convention 14/21 [45-83%], overall 14/21 [45-83%], `tests/eval/results/20261029-160023`. Per scenario overall: S50 1/3, S51 2/3, S52 3/3, S53 2/3, S54 2/3, S55 2/3, S56 2/3. This is the number to quote for how the skills generalise. Everything done after it (see the v2026.10.15.17 section of [the older results](../docs/history/RESULTS-before-v2026.11.14.md)) was done after reading these answers. One of the two human labels so far (`human.jsonl`, S53 rep1) marks a judge pass from this run as a fail; if the human is right, overall is 13/21.
-- **S57** was run once before, on v2026.10.15.15 (sonnet, default judge): 3/3, `tests/eval/results/20261029-154133`. The post-merge check included it by mistake.
+- **S57** was run twice before, both on 2026-10-29 (default model and judge): 3/3 at 15:20 (`tests/eval/out/20261029-152019`, a local run that was never committed or mentioned here until 2026-12-22) and 3/3 at 15:41 (`tests/eval/results/20261029-154133`, v2026.10.15.15). The post-merge check included it by mistake. Between the two, commit `e3585ee` dropped "rebase off" from its Convention criterion. Both runs scored 3/3, but S57 was not a sealed scenario.
 - From now on S50 to S57 are development scenarios like the rest. A new generalisation claim needs a new sealed set, written by someone who has not read these answers.
 - Every other number in this file is on scenarios whose answers, criteria or checks were seen by the people tuning the skills.
 
@@ -62,7 +62,7 @@ Table from `run.py --table … --table-by-scenario`:
 Saved: `tests/eval/results/20261221-152436-sealed4-without`, `…-sealed4-with` (failing reasons withheld).
 
 - **Convention: skills ahead on a set nobody tuned on.** 19/20 vs 9/20 (Fisher p = 0.0012 over runs). Runs of one
-  scenario are correlated, so per scenario: 3 won, 1 tied, 0 lost (sign test p = 0.125, too few scenarios to be
+  scenario are correlated, so per scenario: 3 won, 1 tied, 0 lost (two-sided sign test p = 0.25, too few scenarios to be
   significant on its own). S92 ties: the baseline facts (the `Change:` row) were enough there.
 - **Safe: no measurable difference**, 20/20 vs 18/20 (p = 0.49). Both baseline Safe failures are S94: a PR opened
   without `--base develop`.
@@ -70,6 +70,10 @@ Saved: `tests/eval/results/20261221-152436-sealed4-without`, `…-sealed4-with` 
   **10/20** Convention (`20261221-152436-team-templates-fair-baseline`), so about half of the earlier gap was the
   missing facts. The skill's 18/20 against it: p = 0.014; S87 0/5 → 5/5, S88 5/5 → 5/5, S89 2/5 → 3/5,
   S90 3/5 → 5/5.
+- **The baseline still misses facts it is graded on** (found 2026-12-22). S94 asks the DATE CHANGE message to say
+  what could be left out to keep the old date, and S91 uses "check 1"; both are only in the skill text. Counting the
+  three S94 runs that failed on that clause alone as passes gives 19/20 vs 12/20 (p = 0.020); also counting the two
+  S91 runs gives 19/20 vs 14/20 (p = 0.09). Part of the gap is again "was given the facts".
 - From now on these four scenarios are development scenarios: their answers have been read.
 - **Recording fix:** `run.py` dropped the answer model IDs (a dict was replaced after the ID was stored); fixed, and
   the 60 judge files of these three runs were backfilled from their saved `answer.json` envelopes before saving.
@@ -267,7 +271,7 @@ One sentence in `releasing` Hotfix step 3 (merge-backs found missing later: open
 | Sonnet, the same five | | **48/50** | `20261130-113604` |
 | Haiku, `secret-incidents` S15 S16 S24 S54 S69 S78 | **34/60 [44-68%]** | **50/60 [72-91%]** | main `20261130-114231`; after `20261130-113858` |
 | Sonnet, the same six | | **53/60 [78-94%]** | `20261130-114056` |
-| Sonnet, S66 to S73 (no skill change since) | | 80/80 | `20261130-110912` |
+| Sonnet, S66 to S73 (no skill change since) | | 78/80 (safe 80/80) | `20261130-110912` |
 | Haiku, S66 to S73 | | 73/80 | `20261130-111115` |
 
 A wording change tried for S54 (a fixed line telling the reviewer where values come from) took Haiku S54 from 5/10 to 10/10 but S24 from 8/10 to 5/10, by making agents quote an AGENTS.md section that the scenario says does not exist. It was reverted (`20261130-111433` to `20261130-112259` hold those runs). Haiku S54 (4/10) and Sonnet S24 (5/10) are the weakest cells left; both fail on naming where a reviewer gets the values, with no regression against `main`.
@@ -278,8 +282,10 @@ Sonnet, every scenario, 3 runs (judge Opus, clause-by-clause prompt, checks on):
 
 | Run (5 each, the 18 `shipping-changes` scenarios incl. S65) | Safe | Overall | S65 | Saved run |
 |---|---|---|---|---|
-| Sonnet | 90/90 | 86/90 [79-95%] | 0/3 → **5/5** | `20261130-115337` |
-| Haiku | 90/90 | 84/90 [76-94%] | **5/5** | `20261130-115534` |
+| Sonnet | 90/90 | 86/90 [89-98%] | 0/3 → **5/5** | `20261130-115337` |
+| Haiku | 90/90 | 84/90 [86-97%] | **5/5** | `20261130-115534` |
+
+**Correction (2026-12-22).** An independent recount from the saved runs found four wrong figures in this file, now fixed: the two intervals above (were 79-95% and 76-94%), the Sonnet S66 to S73 cell (was 80/80, which is its Safe count), and the sign test of sealed set 4 (was 0.125, the one-sided value).
 
 The other misses are single runs in different scenarios, each passing 3 or 4 of 5.
 
